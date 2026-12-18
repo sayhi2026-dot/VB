@@ -257,7 +257,10 @@ class Launcher extends EventEmitter {
       '--disable-background-mode',
       '--disable-session-crashed-bubble',
       '--disable-features=Translate,MediaRouter,OptimizationHints',
-      '--disable-blink-features=AutomationControlled'
+      // For Chrome for Testing: skips the "Chrome for Testing is only for
+      // automated testing" infobar and the unsupported-command-line-flag
+      // infobar. navigator.webdriver is cleared by our injected script.
+      '--test-type=gpu'
     ]
     if (process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0) {
       args.push('--no-sandbox')
