@@ -24,7 +24,7 @@ export default {
   },
   data() {
     return {
-      title: 'Virtual Browser',
+      title: 'VB',
       logo: require('@/assets/img/64.png')
     }
   }

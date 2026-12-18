@@ -1,4 +1,4 @@
-# VirtualBrowser - server
+# VB - server
 
 ## Project setup
 ```

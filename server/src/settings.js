@@ -1,5 +1,5 @@
 module.exports = {
-  title: 'Virtual Browser',
+  title: 'VB',
 
   /**
    * @type {boolean} true | false

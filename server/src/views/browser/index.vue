@@ -166,14 +166,6 @@
       </el-table-column>
     </el-table>
 
-    <div class="qq-group">
-      <img src="@/assets/VirtualBrowser-qq-group.png" />
-      <p>
-        QQ Group:
-        <code>564142956</code>
-      </p>
-    </div>
-
     <el-drawer
       :title="$t(dialogStatus == 'create' ? 'browser.add' : 'browser.edit')"
       :visible.sync="dialogFormVisible"
@@ -699,23 +691,6 @@
 
     <el-dialog v-model="showSetDialog" title="IP查询API设置" :visible.sync="showSetDialog">
       <el-form :model="form">
-        <el-row :gutter="20">
-          <el-col :span="12">
-            <el-form-item label="查询渠道">
-              <el-select v-model="Channel" placeholder="请选择">
-                <el-option label="VirtualBrowser" value="virtualbrowser" />
-                <el-option label="ipgeoLocation" value="ipgeolocation" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <div v-if="Channel === 'virtualbrowser'">
-              点击
-              <a href="https://virtualbrowser.cc" target="_blank" style="color: #42b983">官网</a>
-              获取API Key
-            </div>
-          </el-col>
-        </el-row>
         <el-input v-model="apiLink" placeholder="请输入IP查询API链接" />
       </el-form>
       <span slot="footer" class="dialog-footer">
@@ -764,8 +739,7 @@ import {
   getRandomCpuCore,
   getRandomMemorySize,
   genUserAgent,
-  getUaFullVersion,
-  loadScript
+  getUaFullVersion
 } from '@/utils'
 // import Pagination from '@/components/Pagination' // secondary package based on el-pagination
 import TimeZones from '@/utils/timezones.json'
@@ -775,7 +749,6 @@ import Versions from '@/utils/versions.json'
 import uaFullVersions from '@/utils/ua-full-versions.json'
 import WebGLRenders from '@/utils/webgl.json'
 import { getFontList } from '@/utils/fonts'
-import { compareVersions } from 'compare-versions'
 
 let IPGeo = {}
 let fontList = []
@@ -873,7 +846,6 @@ export default {
       dialogBatchSetGroupVisible: false,
       selectedGroup: '默认分组',
       apiLink: '',
-      Channel: 'virtualbrowser',
       saveApi: false,
       selectedRows: [],
       chromeVer: '',
@@ -1119,7 +1091,6 @@ export default {
     const storedApiLink = store.apiLink
     if (storedApiLink) {
       this.apiLink = storedApiLink
-      this.Channel = store.Channel
     }
 
     const res = await fetch(this.apiLink)
@@ -1131,42 +1102,6 @@ export default {
     }
 
     fontList = getFontList()
-
-    const ver = await chromeSend('getBrowserVersion').catch(err => {
-      console.warn(err)
-      return '1.116.0.0'
-    })
-
-    window._callback = data => {
-      if (sessionStorage.getItem('check_update_showed') === '1') {
-        return
-      }
-      if (compareVersions(ver, data.ver) >= 0) {
-        return
-      }
-
-      sessionStorage.setItem('check_update_showed', 1)
-      const update = data.update.map(item => `<li>${item}</li>`).join('')
-      this.$alert(
-        `<div>版本：<b>${data.ver}</b></div>
-         <div class="update">更新：<ol>${update}</ol></div>`,
-        '发现新版本',
-        {
-          dangerouslyUseHTMLString: true,
-          showCancelButton: true,
-          confirmButtonText: '更新'
-        }
-      )
-        .then(() => {
-          window.open(data.url)
-        })
-        .catch(() => {})
-    }
-    loadScript(
-      `http://api.virtualbrowser.cc/update/check_update.js?c=${
-        (this.list || []).length
-      }&v=${ver}&t=${Date.now()}`
-    )
   },
   async mounted() {
     this.checkApiLinkSet()
@@ -1182,7 +1117,6 @@ export default {
       this.list = await getBrowserList()
       this.GlobalData = await getGlobalData()
       this.apiLink = this.GlobalData.apiLink || ''
-      this.Channel = this.GlobalData.Channel || ''
       this.processUpdateData()
       await updateRuningState()
       this.listLoading = false
@@ -1608,7 +1542,7 @@ export default {
         return
       }
       var currentDate = new Date().toISOString().replace(/[-:]/g, '')
-      var fileName = 'Virtual-Browser_' + currentDate + '.json'
+      var fileName = 'VB_' + currentDate + '.json'
       var blob = new Blob([JSON.stringify(this.selectedRows, null, 2)], {
         type: 'application/json;charset=utf-8'
       })
@@ -1853,29 +1787,9 @@ export default {
     },
     async saveSettings() {
       const GlobalData = await getGlobalData()
-      if (this.Channel === 'virtualbrowser' && !this.apiLink.includes('virtualbrowser')) {
-        this.$notify({
-          title: '错误',
-          message: '请输入正确的渠道API链接',
-          type: 'error',
-          duration: 2000
-        })
-        return
-      } else if (this.Channel === 'ipgeolocation' && !this.apiLink.includes('ipgeolocation')) {
-        this.$notify({
-          title: '错误',
-          message: '请输入正确的渠道API链接',
-          type: 'error',
-          duration: 2000
-        })
-        return
-      }
       if (this.apiLink && this.apiLink !== GlobalData.apiLink) {
         await setGlobalData('apiLink', this.apiLink)
         console.log('API链接已保存:', this.apiLink)
-      }
-      if (this.Channel && this.Channel !== GlobalData.Channel) {
-        await setGlobalData('Channel', this.Channel)
       }
 
       this.$notify({
@@ -1891,7 +1805,6 @@ export default {
       const storedApiLink = store.apiLink
       if (storedApiLink) {
         this.apiLink = storedApiLink
-        this.Channel = store.Channel
       }
       const apiLink = this.apiLink
       if (!apiLink) {
@@ -2074,21 +1987,4 @@ export default {
   }
 }
 
-.qq-group {
-  margin-left: -15px;
-  p {
-    margin-top: -5px;
-    margin-left: 18px;
-    font-size: 13px;
-  }
-  code {
-    padding: 0.2em 0.4em;
-    margin: 0;
-    font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace;
-    font-size: 120%;
-    white-space: break-spaces;
-    background-color: rgba(175, 184, 193, 0.2);
-    border-radius: 6px;
-  }
-}
 </style>

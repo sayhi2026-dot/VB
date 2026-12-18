@@ -1,7 +1,7 @@
 {
-  "name": "virtual-browser-control",
+  "name": "vb-control",
   "version": "0.1.0",
-  "description": "A magical vue admin. An out-of-box UI solution for enterprise applications. Newest development stack of vue. Lots of awesome features",
+  "description": "VB control panel (open-source fork of VirtualBrowser UI)",
   "author": "Pan <panfree23@gmail.com>",
   "scripts": {
     "dev": "vue-cli-service serve",

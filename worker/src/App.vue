@@ -2,7 +2,7 @@
   <section class="container">
     <header>
       <img src="./assets/96.png" />
-      <h1>Virtual Browser</h1>
+      <h1>VB</h1>
     </header>
     <main>
       <div class="geo" v-show="geo.ip">
@@ -30,20 +30,6 @@
             </span>
           </span>
         </p>
-        <p>
-          <span class="item">
-            <span>
-              <b>Fingerprint Hash:</b>
-              {{ visitorId }}
-            </span>
-          </span>
-        </p>
-        <p>
-          <img src="./assets/VirtualBrowser-qq-group.png" />
-          <br />
-          QQ Group:
-          <code>564142956</code>
-        </p>
       </div>
       <div v-if="!apiLinkIsValid" class="api-link-warning">
         <h2>API链接未设置</h2>
@@ -57,28 +43,13 @@
         <h2>IP查询Key超出限制</h2>
         <p>请检查您的API Key</p>
       </div>
-      <el-timeline v-if="false" class="timeline">
-        <el-timeline-item
-          v-for="(value, key, index) in fingerprint"
-          :key="index"
-          :timestamp="key"
-          placement="top"
-        >
-          <el-card class="card">
-            <pre v-html="formatResult(value.value)"></pre>
-          </el-card>
-        </el-timeline-item>
-      </el-timeline>
     </main>
   </section>
 </template>
 
 <script lang="ts" setup>
-import FingerprintJS from '@fingerprintjs/fingerprintjs'
 import { onMounted, ref, computed } from 'vue'
-import formatHighlight from 'json-format-highlight'
 import { chromeSend, getGlobalData } from '@/utils/native.js'
-import { loadScript } from '@/utils/index.js'
 import random from 'random'
 
 const geo = ref({
@@ -91,8 +62,6 @@ const geo = ref({
   longitude: '',
   latitude: ''
 })
-const fingerprint = ref()
-const visitorId = ref('')
 const networkErr = ref(false)
 let apiLink = ref('')
 const showLimitError = ref(false)
@@ -149,11 +118,6 @@ onMounted(async () => {
   await chromeSend('setIpGeo', ipGeo).catch((err: Error) => {
     console.warn(err)
   })
-
-  const fp = await FingerprintJS.load()
-  const result = await fp.get()
-  visitorId.value = result.visitorId
-  fingerprint.value = result.components
 })
 
 const getZone = (offset: number) => {
@@ -165,14 +129,6 @@ const getZone = (offset: number) => {
   return `UTC${sign}${hours}:${paddedMinutes}`
 }
 
-const formatResult = (json: JSON) => {
-  let colorJson = formatHighlight(json)
-  colorJson = colorJson.replace(/"data:image\/.+?"/g, ($0: string) => {
-    return `<img src=${$0} style="vertical-align: text-top;" />`
-  })
-
-  return colorJson
-}
 </script>
 
 <style lang="scss">
@@ -234,13 +190,6 @@ const formatResult = (json: JSON) => {
       }
     }
 
-    .card {
-      --el-card-padding: 10px;
-      pre {
-        margin: 0;
-      }
-    }
-
     .network-error {
       max-width: 200px;
       margin: auto;
@@ -255,8 +204,5 @@ const formatResult = (json: JSON) => {
     }
   }
 
-  .timeline {
-    padding: 0;
-  }
 }
 </style>

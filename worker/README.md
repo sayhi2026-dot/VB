@@ -1,4 +1,4 @@
-# VirtualBrowser - worker
+# VB - worker
 
 ## Project setup
 ```

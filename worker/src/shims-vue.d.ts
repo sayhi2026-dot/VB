@@ -5,6 +5,5 @@ declare module '*.vue' {
   export default component
 }
 
-declare module 'json-format-highlight'
 declare module '@/utils/native.js'
 declare module '@/utils/index.js'
