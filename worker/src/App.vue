@@ -39,9 +39,8 @@
           </span>
         </p>
       </div>
-      <div v-if="!apiLinkIsValid" class="api-link-warning">
-        <h2>API链接未设置</h2>
-        <p>请在设置中配置API链接。</p>
+      <div v-if="!geo.ip && fetching" class="api-link-hint">
+        <p>正在查询当前出口 IP…</p>
       </div>
       <div class="network-error" v-if="networkErr">
         <h1>未连接到互联网</h1>
@@ -56,10 +55,13 @@
 </template>
 
 <script lang="ts" setup>
-import { onMounted, ref, computed } from 'vue'
+import { onMounted, ref } from 'vue'
 import { chromeSend, getGlobalData } from '@/utils/native.js'
 import random from 'random'
 import { Thumbmark } from '@thumbmarkjs/thumbmarkjs'
+
+// Open, key-free IP lookup used when the user has not configured an API link.
+const DEFAULT_API_LINK = 'https://ipwho.is/'
 
 const geo = ref({
   ip: '',
@@ -67,16 +69,61 @@ const geo = ref({
   country_name: '',
   country_code2: '',
   city: '',
-  time_zone: { name: '' },
+  time_zone: { name: '', offset_with_dst: 0 } as { name: string; offset_with_dst?: number },
   longitude: '',
-  latitude: ''
-})
+  latitude: '',
+  languages: ''
+} as Record<string, any>)
 const networkErr = ref(false)
+const fetching = ref(true)
 let apiLink = ref('')
 const showLimitError = ref(false)
 const visitorId = ref('')
 
-const apiLinkIsValid = computed(() => apiLink.value !== '')
+function parseUtcOffsetHours(text: any): number {
+  if (typeof text !== 'string') return 0
+  const m = text.match(/^([+-])(\d{1,2}):?(\d{2})?/)
+  if (!m) return 0
+  const hours = Number(m[2]) + (m[3] ? Number(m[3]) / 60 : 0)
+  return m[1] === '-' ? -hours : hours
+}
+
+// Normalize both the ipwho.is response and the common ip-api style response
+// into the shape the UI expects.
+function normalizeIpResponse(res: any) {
+  if (!res || typeof res !== 'object') return null
+  if (res.success === false) {
+    throw new Error(res.message || 'IP 查询失败')
+  }
+  if (res.country_code2 || res.country_name || (res.time_zone && res.time_zone.name)) {
+    return {
+      ...res,
+      languages: res.languages || ''
+    }
+  }
+  if (res.country_code || res.timezone) {
+    const tz = res.timezone || {}
+    const code = String(res.country_code || '').toUpperCase()
+    return {
+      ip: res.ip || '',
+      country_name: res.country || '',
+      country_code2: code,
+      city: res.city || '',
+      country_flag:
+        (res.flag && res.flag.img) ||
+        (code ? `https://flagcdn.com/w40/${code.toLowerCase()}.png` : ''),
+      time_zone: {
+        name: tz.id || '',
+        offset_with_dst:
+          typeof tz.offset === 'number' ? tz.offset / 3600 : parseUtcOffsetHours(tz.utc)
+      },
+      longitude: res.longitude,
+      latitude: res.latitude,
+      languages: typeof res.languages === 'string' ? res.languages : res.languages?.code || ''
+    }
+  }
+  return res
+}
 
 onMounted(async () => {
   const store = await getGlobalData()
@@ -85,34 +132,47 @@ onMounted(async () => {
     apiLink.value = storedApiLink
   }
   if (!apiLink.value) {
-    return
+    apiLink.value = DEFAULT_API_LINK
   }
   let req = await fetch(apiLink.value).catch(err => {
     console.log(err)
     networkErr.value = true
   })
   if (!req) {
+    fetching.value = false
     return
   }
 
-  const res = await req.json()
-  const apiResponse = res
+  const raw = await req.json()
   if (
-    apiResponse.code === -13 ||
-    (apiResponse.msg && apiResponse.msg.includes('limit')) ||
-    (apiResponse.message && apiResponse.message.includes('limit'))
+    raw.code === -13 ||
+    (raw.msg && raw.msg.includes('limit')) ||
+    (raw.message && raw.message.includes('limit'))
   ) {
     showLimitError.value = true
+    fetching.value = false
+    return
+  }
+  let res: any
+  try {
+    res = normalizeIpResponse(raw)
+  } catch (err) {
+    showLimitError.value = true
+    fetching.value = false
+    return
+  }
+  if (!res) {
+    fetching.value = false
     return
   }
   geo.value = res
+  fetching.value = false
 
   const ipGeo = {
     'time-zone': {
-      zone: getZone(res.time_zone.offset_with_dst || 0),
-      locale: res.languages?.split(',')[0] || '',
-      utc: res.time_zone.name
-      // value: res.time_zone.offset,
+      zone: getZone(res.time_zone?.offset_with_dst || 0),
+      locale: String(res.languages || '').split(',')[0] || '',
+      utc: res.time_zone?.name || ''
     },
     location: {
       longitude: parseFloat(res.longitude),
@@ -120,8 +180,7 @@ onMounted(async () => {
       precision: random.int(10, 5000)
     },
     'ua-language': {
-      // language: res.languages?.split(',')[0],
-      value: res.languages?.split(',')[0] || ''
+      value: String(res.languages || '').split(',')[0] || ''
     }
   }
 

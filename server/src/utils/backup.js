@@ -28,7 +28,8 @@ const EXCLUDED_LOCAL_KEYS = new Set([
   'vb_gdrive_token',
   'vb_last_restore_backup',
   'vb_pre_upgrade_snapshot',
-  'vb_migration_v1_done'
+  'vb_migration_v1_done',
+  'vb_host_bootstrap_done'
 ])
 
 const DEFAULT_CONFIG = {

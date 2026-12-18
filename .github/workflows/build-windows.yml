@@ -1,0 +1,92 @@
+name: Build Windows release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      npm_config_replace_registry_host: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build control UI (server)
+        shell: pwsh
+        run: |
+          cd server
+          npm ci --no-audit --no-fund
+          $env:NODE_OPTIONS = "--openssl-legacy-provider --max-old-space-size=8192"
+          npm run build
+
+      - name: Build worker UI
+        shell: pwsh
+        run: |
+          cd worker
+          npm ci --no-audit --no-fund
+          $env:NODE_OPTIONS = "--openssl-legacy-provider --max-old-space-size=4096"
+          npm run build
+
+      - name: Install host dependencies
+        shell: pwsh
+        run: |
+          cd host
+          npm ci --no-audit --no-fund
+
+      - name: Assemble app folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist\VB\ui, dist\VB\runtime | Out-Null
+          Copy-Item host\server.js, host\package.json, host\package-lock.json dist\VB\ -Force -ErrorAction SilentlyContinue
+          Copy-Item host\lib dist\VB\lib -Recurse -Force
+          Copy-Item host\public dist\VB\public -Recurse -Force
+          Copy-Item host\node_modules dist\VB\node_modules -Recurse -Force
+          Copy-Item server\dist\server dist\VB\ui\server -Recurse -Force
+          Copy-Item worker\dist\worker dist\VB\ui\worker -Recurse -Force
+          Copy-Item host\windows\* dist\VB\ -Force
+          Copy-Item "host\windows\install.cmd" "dist\VB\安装 VB.cmd" -Force
+          # Node runtime (open source)
+          Invoke-WebRequest -Uri "https://nodejs.org/dist/v22.12.0/node-v22.12.0-win-x64.zip" -OutFile "node-runtime.zip"
+          Expand-Archive node-runtime.zip -DestinationPath node-runtime -Force
+          Copy-Item node-runtime\node-v22.12.0-win-x64\node.exe dist\VB\runtime\node.exe -Force
+          # Chrome for Testing (open-source Chromium build, current stable)
+          $cft = Invoke-RestMethod -Uri "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json"
+          $url = ($cft.channels.Stable.downloads.chrome | Where-Object { $_.platform -eq "win64" }).url
+          Write-Host "Chrome for Testing: $url"
+          Invoke-WebRequest -Uri $url -OutFile "chrome-win64.zip"
+          Expand-Archive chrome-win64.zip -DestinationPath chrome-cft -Force
+          Copy-Item chrome-cft\chrome-win64 dist\VB\runtime\chrome-win64 -Recurse -Force
+          # User-facing short note
+          @"
+          VB — 开源指纹浏览器控制台
+
+          安装：双击本目录的“安装 VB.cmd”（安装到 %LOCALAPPDATA%\Programs\VB，并创建桌面快捷方式）。
+          数据：程序数据在 %LOCALAPPDATA%\VB；不会修改原版 VirtualBrowser 的任何数据。
+          首次启动：自动检测并导入原版 VirtualBrowser 的环境/分组/全局设置与浏览器配置目录（只读原数据，导入前自动快照）。
+          卸载：“设置 → 应用”中卸载，或运行程序目录里的 uninstall.ps1；用户数据默认保留。
+          "@ | Set-Content -Encoding UTF8 dist\VB\README.txt
+
+      - name: Create zip
+        shell: pwsh
+        run: Compress-Archive -Path "dist\VB\*" -DestinationPath "dist\VB-win64.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VB-win64
+          path: dist/VB-win64.zip
+
+      - name: Create release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release create $tag dist/VB-win64.zip --title "VB $tag" --notes "Open-source Chromium host + bundled UIs. Installs side-by-side and imports original VirtualBrowser data on first launch."

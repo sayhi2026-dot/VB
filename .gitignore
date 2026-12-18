@@ -1,0 +1,9 @@
+# Dependencies / build output / runtime downloads / user data
+node_modules/
+dist/
+host/ui/
+host/runtime/
+host/data/
+*.log
+.DS_Store
+.env.local

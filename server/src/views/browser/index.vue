@@ -1069,10 +1069,9 @@ export default {
     window._updateState = runingIds => {
       this.list = (this.list || []).map(item => {
         item.isRunning = runingIds.includes(item.id.toString())
-        if (item.isRunning) {
+        if (!item.isRunning) {
           item.runLoading = false
         }
-
         return item
       })
     }
@@ -1806,10 +1805,8 @@ export default {
       if (storedApiLink) {
         this.apiLink = storedApiLink
       }
-      const apiLink = this.apiLink
-      if (!apiLink) {
-        this.showSetDialog = true
-      }
+      // No forced dialog: IP lookup API is optional, and the worker page has
+      // a built-in open endpoint fallback.
     },
     async searchList() {
       try {

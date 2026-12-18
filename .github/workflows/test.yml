@@ -1,0 +1,46 @@
+name: Test host and build UIs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      npm_config_replace_registry_host: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build control UI
+        run: |
+          cd server
+          npm ci --no-audit --no-fund
+          NODE_OPTIONS="--openssl-legacy-provider --max-old-space-size=8192" npm run build
+
+      - name: Build worker UI
+        run: |
+          cd worker
+          npm ci --no-audit --no-fund
+          NODE_OPTIONS="--openssl-legacy-provider --max-old-space-size=4096" npm run build
+
+      - name: Install host deps
+        run: cd host && npm ci --no-audit --no-fund
+
+      - name: Download Chrome for Testing (Linux, open-source Chromium build)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq unzip >/dev/null
+          URL=$(curl -s https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);const x=j.channels.Stable.downloads.chrome.find(d=>d.platform==='linux64');console.log(x.url)})")
+          echo "Chrome for Testing: $URL"
+          curl -sL -o /tmp/chrome.zip "$URL"
+          unzip -q /tmp/chrome.zip -d /tmp/chrome-cft
+          chmod +x /tmp/chrome-cft/chrome-linux64/chrome
+
+      - name: Run host test suite
+        run: cd host && VB_CHROME=/tmp/chrome-cft/chrome-linux64/chrome npm test

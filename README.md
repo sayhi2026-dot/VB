@@ -6,28 +6,71 @@
 
 # VB
 
-VB 是 [Virtual-Browser/VirtualBrowser](https://github.com/Virtual-Browser/VirtualBrowser) 的开源分支（fork），**只保留原仓库中开源协议覆盖的实现代码**，不包含任何闭源组件。
+VB 是 [Virtual-Browser/VirtualBrowser](https://github.com/Virtual-Browser/VirtualBrowser) 的开源分支（fork）。原仓库公开的 UI 代码保留，原作者分发的**闭源宿主/内核已用开源实现替换**：`host/` 是一个基于 Node.js + 开源 Chromium（Chrome for Testing）的宿主，实现了 UI 所需的 `chrome.send` / `cr.webUIResponse` 桥接。
 
-## 保留的开源部分
+仓库不包含任何闭源二进制；运行所需的 Chromium 与 Node 均为开源软件。
+
+## 目录
 
 | 目录 | 说明 | 协议 |
 | --- | --- | --- |
-| `server/` | 浏览器环境管理控制台（Vue 2 + Element UI，基于 vue-element-admin） | MIT（见 `server/LICENSE`） |
+| `server/` | 浏览器环境管理控制台（Vue 2 + Element UI） | MIT（见 `server/LICENSE`） |
 | `worker/` | 指纹/网络自检页面（Vue 3 + Element Plus） | BSD-3-Clause |
+| `host/` | 开源宿主：本地 HTTP 桥接、环境管理、Chromium 启动与指纹覆盖、原版数据迁移 | MIT |
 
 根目录 `LICENSE` 为原项目 BSD-3-Clause 许可，按许可证要求保留原始版权声明。
 
-## 已剔除的闭源部分
+## 已替换/剔除的闭源部分
 
-- **闭源 Chromium 内核与安装包**：原项目分发的 `VirtualBrowser.exe` / `Chrome-bin` 二进制及其下载入口不在本仓库中，本分支也不提供。
-- **依赖闭源可执行文件的自动化示例**：原 `automation/` 目录（Playwright 启动 `VirtualBrowser.exe`、调用闭源宿主 9000 端口的 API）已删除。
-- **闭源在线服务**：原更新检查接口 `api.virtualbrowser.cc`、官网 API Key 渠道及相关提示已移除。
-- **品牌与社群素材**：原项目 Logo、官网/社群二维码、QQ 群号等已移除并更名为 VB。
-- **非开源许可依赖**：`worker` 中原有的 `@fingerprintjs/fingerprintjs`（BSL 许可，非 OSI 开源）已替换为 MIT 许可的 `@thumbmarkjs/thumbmarkjs`，并关闭其日志/上报网络请求。
+- **闭源宿主与内核**：原 `VirtualBrowser.exe` / `VirtualBrowser.Runtime.exe` 不再使用。`host/` 用开源 Node.js 启动本机 `chrome.send` 桥接服务，并用开源 Chromium（Chrome for Testing）打开控制台与每个浏览器环境。
+- **依赖闭源可执行文件的自动化示例**：原 `automation/` 已删除。
+- **闭源在线服务**：原更新接口 `api.virtualbrowser.cc`、官网 API Key 渠道及相关提示已移除；关闭了生产构建中的 `mockjs` 全局 XHR 劫持。
+- **品牌与社群素材**：原 Logo、二维码、QQ 群等已移除并更名为 VB。
+- **非开源许可依赖**：`worker` 中原 `@fingerprintjs/fingerprintjs`（BSL）已替换为 MIT 的 `@thumbmarkjs/thumbmarkjs`，并关闭其日志/上报请求。
+- **IP 查询依赖**：不再要求作者提供的 API 链接；未配置时 `worker` 使用免费开放的 `https://ipwho.is/`，控制台中的设置仍可改回自定义链接。
 
-## 说明
+## 安装与运行（开源宿主）
 
-`server` 与 `worker` 是通过 `chrome.send` / `cr.webUIResponse` 与浏览器宿主通信的前端实现。该桥接宿主属于原项目的闭源内核，本仓库只包含开源前端代码；如需完整运行，需要自行提供实现这些接口的宿主环境。
+需要 Node.js 20+ 和一个开源 Chromium（推荐 Chrome for Testing）。
+
+```bash
+# 1. 构建 UI（产物在 server/dist/server 与 worker/dist/worker）
+cd server && npm install && NODE_OPTIONS=--openssl-legacy-provider npm run build && cd ..
+cd worker && npm install && NODE_OPTIONS=--openssl-legacy-provider npm run build && cd ..
+
+# 2. 安装宿主依赖并启动
+cd host && npm install && npm start
+```
+
+`host` 的 `runtime/` 下应放置 Chrome for Testing：Windows 为 `runtime/chrome-win64/chrome.exe`，Linux 为 `runtime/chrome-linux64/chrome`；也可用环境变量 `VB_CHROME` 指定浏览器路径。
+
+- 程序数据默认在 `%LOCALAPPDATA%\VB`（Linux 为 `~/.local/share/VB`），包含 `state.json`、环境浏览器配置目录与迁移快照；`state.json` 采用原子写入并保留 `.bak`。
+- 控制台界面默认由 `http://127.0.0.1:17888/` 提供（仅监听本机回环，带每次启动随机 token）。
+- 环境浏览器使用独立的 Chromium 用户目录（`profiles/env-<id>`），启动时应用代理、User-Agent、语言、时区、时区/地理位置、屏幕分辨率、CPU/内存、WebGL 厂商/渲染器覆盖；代理账号密码通过 CDP 认证处理。
+
+### Windows 安装包
+
+仓库的 GitHub Actions「Build Windows release」会生成 `VB-win64.zip`（包含 UI、宿主、Node 运行时、Chrome for Testing 与安装脚本）。解压后双击 `安装 VB.cmd`：
+
+- 安装到 `%LOCALAPPDATA%\Programs\VB`，创建桌面/开始菜单快捷方式，不触碰原版 VirtualBrowser 的安装目录与数据。
+- 程序数据在 `%LOCALAPPDATA%\VB`，卸载默认保留。
+- 首次启动自动导入原版数据（见下）。
+
+也可在本地用同样步骤构建：`cd host && npm install`，将两份 UI 复制到 `host/ui/server`、`host/ui/worker`，把 Chrome for Testing 放到 `host/runtime/chrome-win64`、`node.exe` 放到 `host/runtime/node.exe`，再双击 `host/windows/install.cmd`。
+
+## 无缝替换原版本（数据不丢）
+
+VB 与原版并存安装，首次启动时由宿主自动完成迁移，**对原版数据只读，不改写、不删除**：
+
+1. **发现原版数据**：自动扫描原版用户数据目录（如 `%APPDATA%\VirtualBrowser`、`%LOCALAPPDATA%\VirtualBrowser`、其 `User Data` 子目录以及原版安装目录下的 `.user-data`），读取 Chromium `Local Storage/leveldb`。
+2. **读取并快照**：把原版 `list`、`group`、`GlobalData` 等键读入宿主状态，并写出一份快照 `%LOCALAPPDATA%\VB\migration\legacy-snapshot-*.json`（原目录保持原样；认证 token 类键不入快照、不导入）。
+3. **注入控制台**：首次打开控制台时，在应用脚本执行前把这些键写入 VB 自己的 `localStorage`；随后 fork 自带的 `vb_pre_upgrade_snapshot` 逻辑会再保存一份升级前快照，可在「备份与恢复」页一键恢复。
+4. **环境浏览器数据**：按环境 id 匹配原版 Chromium 配置目录（如 `1`、`env-1`、`profile-1` 等），首次启动该环境时**复制**到 VB 自己的配置目录再使用（复制前自动剔除锁文件，源目录不变）。
+5. 之后任何导入/恢复仍会先写入 `vb_last_restore_backup` 再覆盖，只写入备份中存在的键，不删除其他键。
+
+> 原版 3.x 的新界面把环境数据存到了不同的私有存储。若你的原版是 3.x，可在原版中导出环境 JSON，再在 VB 的「浏览器列表 → 导入」中导入；或者直接用新版 VB 重新创建环境。VB 不会修改原版数据，可随时回退对比。
+>
+> 未检测到原版数据时，可用 `node host/scripts/import-legacy.js --data-dir=<VB数据目录> --legacy-dir=<原版数据目录>` 手动导入。
 
 ## 本地登录
 
@@ -37,47 +80,26 @@ VB 是 [Virtual-Browser/VirtualBrowser](https://github.com/Virtual-Browser/Virtu
 
 ## 数据备份与恢复
 
-「备份与恢复」页面支持：
+「备份与恢复」页面支持 WebDAV、OneDrive（OAuth2 PKCE）、Google Drive（appDataFolder）与本地 JSON 导入/导出；备份不包含本地登录凭据与云服务令牌，所有请求只发往用户自己配置的备份服务。
 
-- **WebDAV**：填写地址、用户名、密码（Basic Auth），直接读写 `vb-backup.json`。
-- **OneDrive**：填写 Azure 应用客户端 ID，使用 OAuth2 PKCE 登录并写入应用专属目录（`Files.ReadWrite.AppFolder`）。
-- **Google Drive**：填写 OAuth 客户端 ID，使用 Google Identity Services 授权并写入隐藏的 `appDataFolder`。
-- **本地 JSON 文件**：导出/导入完整备份。
+## 宿主实现说明
 
-备份内容包含浏览器环境列表、分组、全局设置等本机数据（含通过 `chrome.send` 可读取的原生列表/全局数据），不包含本地登录凭据和云服务令牌。支持自动备份间隔设置。所有请求只发往用户自己配置的备份服务。
-
-## 无缝替换原版本
-
-从原项目升级到 VB 时：
-
-1. 数据键和 `chrome.send` 接口保持不变，原环境的浏览器配置、分组与全局设置无需迁移即可读取。
-2. 首次启动 VB 会自动把原数据另存一份到 `vb_pre_upgrade_snapshot`，可在「备份与恢复」页一键恢复。
-3. 任何导入/恢复操作前，会先把当前数据保存到 `vb_last_restore_backup` 作为回滚快照；恢复只写入备份中存在的键，不删除其他键。
-4. `worker` 仅把指纹哈希的第三方依赖换成 MIT 实现，原有 `GlobalData` 等存储结构不变。
-
-> 建议升级前先在旧版本中导出一份 JSON 备份。本仓库不会自动同步上游更新，只有收到明确请求时才合并开源部分。
+`host/` 实现了前端使用的全部原生接口：`getBrowserList`、`setBrowserList`、`deleteBrowser`、`getGlobalData`、`setGlobalData`、`getRuningBrowser`、`getBrowserVersion`、`launchBrowser`、`closeBrowser`、`checkProxy`、`setIpGeo` 以及宿主信息 `hostInfo`。控制台与 worker 页面通过 `/api/chrome-send` 与宿主通信；运行状态通过 SSE 推送。详见 `host/README.md`。
 
 ### 开发
 
 ```bash
-cd server
-npm install
-npm run dev
+cd server && npm install && npm run dev     # 控制台开发
+cd worker && npm install && npm run dev     # worker 开发
+cd host && npm install && npm test          # 宿主端到端测试（需要 Chromium）
 ```
-
-```bash
-cd worker
-npm install
-npm run dev
-```
-
-服务器部分在 `NODE_ENV=production` 时默认启用本地 mock 数据，可独立预览界面。
 
 ## 致谢
 
 - [Virtual-Browser/VirtualBrowser](https://github.com/Virtual-Browser/VirtualBrowser)（BSD-3-Clause）
 - [vue-element-admin](https://github.com/PanJiaChen/vue-element-admin)（MIT）
-- [Chromium](https://www.chromium.org/)
+- [Chromium / Chrome for Testing](https://www.chromium.org/)
+- [ThumbmarkJS](https://github.com/thumbmarkjs/thumbmarkjs)（MIT）
 
 ## 免责声明
 

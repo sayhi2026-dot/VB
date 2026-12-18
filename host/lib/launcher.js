@@ -1,0 +1,527 @@
+'use strict'
+
+const fs = require('fs')
+const path = require('path')
+const os = require('os')
+const { spawn } = require('child_process')
+const { EventEmitter } = require('events')
+const { CDP } = require('./cdp')
+const { copyLegacyProfile } = require('./migration')
+
+const WEBGL_FALLBACK = {
+  Intel: 'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0)',
+  NVIDIA: 'ANGLE (NVIDIA, NVIDIA GeForce GTX 1050 Direct3D11 vs_5_0 ps_5_0)',
+  AMD: 'ANGLE (AMD, AMD Radeon RX 550 Direct3D11 vs_5_0 ps_5_0)',
+  ATI: 'ANGLE (AMD, AMD Radeon RX 550 Direct3D11 vs_5_0 ps_5_0)',
+  Google: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)',
+  Microsoft: 'ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0)'
+}
+
+const PLATFORM_MAP = {
+  'Win 7': 'Win32',
+  'Win 8': 'Win32',
+  'Win 10': 'Win32',
+  'Win 11': 'Win32',
+  mac: 'MacIntel',
+  linux: 'Linux x86_64'
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+function findChrome(appRoot) {
+  const candidates = []
+  if (process.env.VB_CHROME) candidates.push(process.env.VB_CHROME)
+  const runtime = path.join(appRoot, 'runtime')
+  if (process.platform === 'win32') {
+    candidates.push(
+      path.join(runtime, 'chrome-win', 'chrome.exe'),
+      path.join(runtime, 'chrome-win64', 'chrome.exe'),
+      path.join(process.env.PROGRAMFILES || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(process.env['PROGRAMFILES(X86)'] || '', 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+    )
+  } else if (process.platform === 'darwin') {
+    candidates.push(
+      path.join(runtime, 'chrome-mac', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
+      path.join(runtime, 'chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'),
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    )
+  } else {
+    candidates.push(
+      path.join(runtime, 'chrome-linux64', 'chrome'),
+      path.join(runtime, 'chrome-linux', 'chrome'),
+      '/root/.hermes/tools/chromium-1208/chrome-linux64/chrome'
+    )
+  }
+  for (const c of candidates) {
+    if (!c) continue
+    try {
+      if (fs.existsSync(c) && fs.statSync(c).isFile()) return c
+    } catch (e) {
+      // ignore
+    }
+  }
+  throw new Error(
+    '未找到开源 Chromium 运行时。请把 Chrome for Testing 放到 host/runtime 下，或设置环境变量 VB_CHROME 指向 chrome 可执行文件。'
+  )
+}
+
+function proxyArgsFor(env) {
+  const proxy = (env && env.proxy) || {}
+  const out = { args: [], auth: null, server: '' }
+  if (Number(proxy.mode) === 1) {
+    out.args.push('--no-proxy-server')
+    return out
+  }
+  if (Number(proxy.mode) !== 2 || !proxy.host) return out
+  const proto = String(proxy.protocol || 'HTTP').toUpperCase()
+  const scheme = proto === 'SOCKS5' || proto === 'SOCKS' ? 'socks5' : 'http'
+  const host = String(proxy.host).trim()
+  const port = String(proxy.port || '').trim()
+  const server = `${scheme}://${host}${port ? ':' + port : ''}`
+  out.server = server
+  out.args.push(`--proxy-server=${server}`, '--proxy-bypass-list=<-loopback>')
+  if (proxy.user) {
+    out.auth = { username: String(proxy.user), password: String(proxy.pass || '') }
+  }
+  return out
+}
+
+function resolveScreen(env) {
+  const screen = (env && env.screen) || {}
+  if (Number(screen.mode) === 1) {
+    const m = String(screen._value || '').match(/(\d+)\s*x\s*(\d+)/i)
+    if (m) return { width: Number(m[1]), height: Number(m[2]) }
+    if (screen.width && screen.height) return { width: Number(screen.width), height: Number(screen.height) }
+  }
+  return null
+}
+
+function resolveTimezone(env, geo) {
+  const tz = (env && env['time-zone']) || {}
+  if (Number(tz.mode) === 2 && geo && geo['time-zone'] && geo['time-zone'].utc) {
+    return geo['time-zone'].utc
+  }
+  const candidate = tz.utc || (typeof tz.value === 'string' && tz.value.includes('/') ? tz.value : '')
+  return candidate && candidate.includes('/') ? candidate : null
+}
+
+function buildConfig(env, geo) {
+  const proxy = proxyArgsFor(env)
+  const uaBlock = (env && env.ua) || {}
+  const userAgent = Number(uaBlock.mode) === 1 && uaBlock.value ? String(uaBlock.value) : ''
+  const langBlock = (env && env['ua-language']) || {}
+  let acceptLanguage = String(langBlock.value || '').trim()
+  if (!acceptLanguage && langBlock.language) acceptLanguage = String(langBlock.language)
+  if (!acceptLanguage) acceptLanguage = 'zh-CN,zh,en'
+  const primaryLang = acceptLanguage.split(',')[0].trim() || 'zh-CN'
+  const locale = String(langBlock.language || primaryLang).trim()
+  const timezone = resolveTimezone(env, geo)
+
+  let geolocation = null
+  const loc = (env && env.location) || {}
+  if (Number(loc.enable) !== 2) {
+    let longitude = Number(loc.longitude)
+    let latitude = Number(loc.latitude)
+    if ((!Number.isFinite(longitude) || !Number.isFinite(latitude)) && geo && geo.location) {
+      longitude = Number(geo.location.longitude)
+      latitude = Number(geo.location.latitude)
+    }
+    if (Number.isFinite(longitude) && Number.isFinite(latitude) && (longitude !== 0 || latitude !== 0)) {
+      geolocation = { longitude, latitude, accuracy: Number(loc.precision) || 100 }
+    }
+  }
+
+  let screen = resolveScreen(env)
+  if (!screen) screen = { width: 1920, height: 1080 }
+
+  let hardwareConcurrency = null
+  if (env && env.cpu && Number(env.cpu.mode) === 1) {
+    const n = Number(env.cpu.value)
+    if (Number.isFinite(n) && n > 0) hardwareConcurrency = Math.round(n)
+  }
+  let deviceMemory = null
+  if (env && env.memory && Number(env.memory.mode) === 1) {
+    const n = Number(env.memory.value)
+    if (Number.isFinite(n) && n > 0) deviceMemory = Math.round(n)
+  }
+
+  let webglVendor = ''
+  let webglRenderer = ''
+  const webgl = (env && env.webgl) || {}
+  if (Number(webgl.mode) === 1 && webgl.vendor) {
+    webglVendor = String(webgl.vendor)
+    const m = webglVendor.match(/\((.+?)\)/)
+    const brand = m ? m[1] : ''
+    webglRenderer = webgl.render || WEBGL_FALLBACK[brand] || WEBGL_FALLBACK[brand.split(' ')[0]] || ''
+  }
+
+  return {
+    proxyServer: proxy.server,
+    proxyAuth: proxy.auth,
+    proxyArgs: proxy.args,
+    userAgent,
+    acceptLanguage,
+    primaryLang,
+    locale,
+    timezone,
+    geolocation,
+    screen,
+    hardwareConcurrency,
+    deviceMemory,
+    webglVendor,
+    webglRenderer,
+    platform: PLATFORM_MAP[(env && env.os) || 'Win 10'] || 'Win32'
+  }
+}
+
+function fingerprintScript(cfg) {
+  const clean = JSON.stringify({
+    languages: cfg.acceptLanguage ? cfg.acceptLanguage.split(',').map(s => s.trim()).filter(Boolean) : undefined,
+    hardwareConcurrency: cfg.hardwareConcurrency || undefined,
+    deviceMemory: cfg.deviceMemory || undefined,
+    screen: cfg.screen || undefined,
+    webglVendor: cfg.webglVendor || undefined,
+    webglRenderer: cfg.webglRenderer || undefined,
+    platform: cfg.platform || undefined
+  })
+  return `(() => {
+  const cfg = ${clean};
+  const define = (obj, prop, value) => {
+    try { Object.defineProperty(obj, prop, { get: () => value, configurable: true }); } catch (e) {}
+  };
+  define(navigator, 'webdriver', false);
+  if (cfg.platform) define(navigator, 'platform', cfg.platform);
+  if (cfg.languages && cfg.languages.length) define(navigator, 'languages', cfg.languages);
+  if (cfg.hardwareConcurrency) define(navigator, 'hardwareConcurrency', cfg.hardwareConcurrency);
+  if (cfg.deviceMemory) define(navigator, 'deviceMemory', cfg.deviceMemory);
+  if (cfg.screen) {
+    const s = cfg.screen;
+    try {
+      Object.defineProperty(Screen.prototype, 'width', { get: () => s.width, configurable: true });
+      Object.defineProperty(Screen.prototype, 'height', { get: () => s.height, configurable: true });
+      Object.defineProperty(Screen.prototype, 'availWidth', { get: () => s.width, configurable: true });
+      Object.defineProperty(Screen.prototype, 'availHeight', { get: () => s.height - 40, configurable: true });
+      Object.defineProperty(Screen.prototype, 'colorDepth', { get: () => 24, configurable: true });
+      Object.defineProperty(Screen.prototype, 'pixelDepth', { get: () => 24, configurable: true });
+    } catch (e) {}
+  }
+  try {
+    const nativeToString = Function.prototype.toString;
+    const patched = new WeakMap();
+    const mark = (fn, name) => { patched.set(fn, 'function ' + name + '() { [native code] }'); return fn; };
+    Object.defineProperty(Function.prototype, 'toString', {
+      value: mark(function toString() { const s = patched.get(this); return s !== undefined ? s : nativeToString.call(this); }, 'toString'),
+      writable: true, configurable: true
+    });
+    const patch = proto => {
+      if (!proto || typeof proto.getParameter !== 'function') return;
+      const orig = proto.getParameter;
+      const fake = mark(function getParameter(p) {
+        if (p === 37445 && cfg.webglVendor) return cfg.webglVendor;
+        if (p === 37446 && cfg.webglRenderer) return cfg.webglRenderer;
+        return orig.apply(this, arguments);
+      }, 'getParameter');
+      try { Object.defineProperty(proto, 'getParameter', { value: fake, writable: true, configurable: true }); } catch (e) {}
+    };
+    if (typeof WebGLRenderingContext !== 'undefined') patch(WebGLRenderingContext.prototype);
+    if (typeof WebGL2RenderingContext !== 'undefined') patch(WebGL2RenderingContext.prototype);
+  } catch (e) {}
+})();`
+}
+
+class Launcher extends EventEmitter {
+  constructor({ appRoot, dataDir, store }) {
+    super()
+    this.appRoot = appRoot
+    this.dataDir = dataDir
+    this.store = store
+    this.running = new Map() // id -> { child, cdp, profileDir }
+    this.uiChild = null
+    this.shuttingDown = false
+    this.chromePath = null
+  }
+
+  chrome() {
+    if (!this.chromePath) this.chromePath = findChrome(this.appRoot)
+    return this.chromePath
+  }
+
+  baseArgs(profileDir) {
+    const args = [
+      `--user-data-dir=${profileDir}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-background-mode',
+      '--disable-session-crashed-bubble',
+      '--disable-features=Translate,MediaRouter,OptimizationHints',
+      '--disable-blink-features=AutomationControlled'
+    ]
+    if (process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0) {
+      args.push('--no-sandbox')
+    }
+    if (process.env.VB_DISABLE_GPU === '1') args.push('--disable-gpu')
+    return args
+  }
+
+  runningIds() {
+    return [...this.running.keys()].map(String)
+  }
+
+  emitState() {
+    this.emit('state', { running: this.runningIds() })
+  }
+
+  launchUi(url) {
+    const profileDir = path.join(this.dataDir, 'ui-profile')
+    fs.mkdirSync(profileDir, { recursive: true })
+    const args = [
+      ...this.baseArgs(profileDir),
+      `--app=${url}`,
+      '--window-size=1400,900',
+      '--lang=zh-CN'
+    ]
+    if (process.env.VB_HEADLESS === '1') args.push('--headless=new', '--disable-gpu')
+    if (process.env.VB_NO_UI === '1') return null
+    const child = spawn(this.chrome(), args, { stdio: ['ignore', 'ignore', 'pipe'] })
+    this.uiChild = child
+    let errTail = ''
+    if (child.stderr) {
+      child.stderr.on('data', d => {
+        errTail = (errTail + d.toString()).slice(-2000)
+      })
+    }
+    child.on('exit', () => {
+      this.uiChild = null
+      if (!this.shuttingDown) this.emit('ui-exit', { code: child.exitCode, stderr: errTail })
+    })
+    child.on('error', err => this.emit('ui-error', err))
+    return child
+  }
+
+  async launchEnv(env, geo) {
+    const id = String(env.id)
+    if (this.running.has(id)) {
+      return { alreadyRunning: true }
+    }
+    const profileDir = path.join(this.dataDir, 'profiles', `env-${id}`)
+    const legacyMap = (this.store.state.migration && this.store.state.migration.profileMap) || {}
+    if (!fs.existsSync(profileDir) && legacyMap[id]) {
+      try {
+        copyLegacyProfile(legacyMap[id], profileDir)
+        this.emit('log', `已从原版复制环境 ${id} 的浏览器数据（只读源目录，未修改原数据）`)
+      } catch (e) {
+        this.emit('log', `复制原版环境 ${id} 数据失败：${e.message}`)
+      }
+    }
+    fs.mkdirSync(profileDir, { recursive: true })
+
+    const cfg = buildConfig(env, geo)
+    const args = [
+      ...this.baseArgs(profileDir),
+      '--remote-debugging-port=0',
+      ...cfg.proxyArgs,
+      `--window-size=${Math.min(cfg.screen.width, 1920)},${Math.min(cfg.screen.height, 1080)}`,
+      `--lang=${cfg.primaryLang}`,
+      `--accept-lang=${cfg.acceptLanguage}`,
+      '--homepage=about:blank',
+      'about:blank'
+    ]
+    if (cfg.userAgent) args.push(`--user-agent=${cfg.userAgent}`)
+    if (process.env.VB_BROWSER_HEADLESS === '1') args.push('--headless=new', '--disable-gpu')
+
+    const child = spawn(this.chrome(), args, { stdio: ['ignore', 'ignore', 'pipe'] })
+    const entry = { child, cdp: null, profileDir, env, cfg }
+    this.running.set(id, entry)
+    this.emitState()
+
+    let stderrTail = ''
+    if (child.stderr) {
+      child.stderr.on('data', d => {
+        stderrTail = (stderrTail + d.toString()).slice(-3000)
+      })
+    }
+    child.on('error', err => {
+      this.emit('log', `环境 ${id} 启动出错：${err.message}`)
+    })
+    child.on('exit', () => {
+      if (this.running.get(id) === entry) {
+        this.running.delete(id)
+        if (entry.cdp) entry.cdp.close()
+        this.emitState()
+      }
+    })
+
+    try {
+      const portFile = path.join(profileDir, 'DevToolsActivePort')
+      let port = null
+      for (let i = 0; i < 200; i++) {
+        if (child.exitCode !== null) throw new Error(`浏览器进程提前退出：${stderrTail}`)
+        if (fs.existsSync(portFile)) {
+          const lines = fs.readFileSync(portFile, 'utf8').trim().split(/\r?\n/)
+          if (lines[0] && lines[1]) {
+            port = { port: lines[0], wsPath: lines[1] }
+            break
+          }
+        }
+        await sleep(100)
+      }
+      if (!port) throw new Error('等待浏览器调试端口超时')
+
+      const cdp = new CDP(`ws://127.0.0.1:${port.port}${port.wsPath}`)
+      entry.cdp = cdp
+      await cdp.connect()
+      await this._configureBrowser(cdp, entry, env.startUrl || env.__startUrl)
+      this.emitState()
+      return { started: true }
+    } catch (err) {
+      this.emit('log', `环境 ${id} 启动失败：${err.message}`)
+      try {
+        child.kill()
+      } catch (e) {
+        // ignore
+      }
+      if (this.running.get(id) === entry) this.running.delete(id)
+      this.emitState()
+      throw err
+    }
+  }
+
+  async _configureBrowser(cdp, entry, startUrl) {
+    const cfg = entry.cfg
+
+    const configureSession = async (sessionId, targetInfo) => {
+      const type = targetInfo && targetInfo.type
+      try {
+        if (cfg.timezone) await cdp.send('Emulation.setTimezoneOverride', { timezoneId: cfg.timezone }, sessionId).catch(() => {})
+        if (cfg.locale) await cdp.send('Emulation.setLocaleOverride', { locale: cfg.locale }, sessionId).catch(() => {})
+        if (type === 'page' || type === 'iframe') {
+          if (cfg.userAgent) {
+            await cdp
+              .send(
+                'Network.setUserAgentOverride',
+                { userAgent: cfg.userAgent, acceptLanguage: cfg.acceptLanguage, platform: cfg.platform },
+                sessionId
+              )
+              .catch(() => {})
+          }
+          if (cfg.geolocation) {
+            await cdp
+              .send(
+                'Emulation.setGeolocationOverride',
+                { latitude: cfg.geolocation.latitude, longitude: cfg.geolocation.longitude, accuracy: cfg.geolocation.accuracy },
+                sessionId
+              )
+              .catch(() => {})
+          }
+          if (cfg.hardwareConcurrency) {
+            await cdp
+              .send('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: cfg.hardwareConcurrency }, sessionId)
+              .catch(() => {})
+          }
+          await cdp.send('Page.enable', {}, sessionId).catch(() => {})
+          await cdp
+            .send('Page.addScriptToEvaluateOnNewDocument', { source: fingerprintScript(cfg) }, sessionId)
+            .catch(() => {})
+          if (cfg.proxyAuth) {
+            await cdp.send('Fetch.enable', { handleAuthRequests: true }, sessionId).catch(() => {})
+          }
+        }
+      } catch (e) {
+        // keep going: a partial override is better than failing the launch
+      }
+    }
+
+    // Future tabs/popups created by the user also get the environment's
+    // fingerprint/locale/timezone applied before their first script runs.
+    cdp.on('Target.attachedToTarget', async params => {
+      const { sessionId, targetInfo, waitingForDebugger } = params || {}
+      if (!sessionId) return
+      try {
+        const type = targetInfo && targetInfo.type
+        if (type === 'page' || type === 'iframe') {
+          await configureSession(sessionId, targetInfo)
+        }
+      } finally {
+        if (waitingForDebugger) await cdp.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => {})
+      }
+    })
+
+    // our CDP wrapper emits (params, sessionId); reply to proxy auth challenges
+    cdp.on('event', msg => {
+      if (msg.method !== 'Fetch.authRequired' || !cfg.proxyAuth) return
+      const p = msg.params || {}
+      cdp
+        .send(
+          'Fetch.continueWithAuth',
+          {
+            requestId: p.requestId,
+            authChallengeResponse: {
+              response: 'ProvideCredentials',
+              username: cfg.proxyAuth.username,
+              password: cfg.proxyAuth.password
+            }
+          },
+          msg.sessionId
+        )
+        .catch(() => {})
+    })
+
+    await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true })
+
+    // Attach to the already open (about:blank) tab, apply overrides, then
+    // navigate so the very first document already has them.
+    const { targetInfos = [] } = await cdp.send('Target.getTargets')
+    const pageTarget = targetInfos.find(t => t.type === 'page')
+    let sessionId = null
+    if (pageTarget) {
+      const attached = await cdp.send('Target.attachToTarget', { targetId: pageTarget.targetId, flatten: true })
+      sessionId = attached.sessionId
+      await configureSession(sessionId, pageTarget)
+    }
+    if (sessionId && startUrl) {
+      await cdp.send('Page.navigate', { url: startUrl }, sessionId).catch(err => {
+        this.emit('log', `打开起始页失败：${err.message}`)
+      })
+    }
+  }
+
+  async closeEnv(id) {
+    const entry = this.running.get(String(id))
+    if (!entry) return false
+    try {
+      if (entry.cdp) entry.cdp.close()
+    } catch (e) {
+      // ignore
+    }
+    try {
+      entry.child.kill()
+    } catch (e) {
+      // ignore
+    }
+    return true
+  }
+
+  shutdown() {
+    this.shuttingDown = true
+    for (const entry of this.running.values()) {
+      try {
+        entry.child.kill()
+      } catch (e) {
+        // ignore
+      }
+    }
+    this.running.clear()
+    if (this.uiChild) {
+      try {
+        this.uiChild.kill()
+      } catch (e) {
+        // ignore
+      }
+    }
+  }
+}
+
+module.exports = { Launcher, buildConfig, findChrome, fingerprintScript, resolveScreen, resolveTimezone, proxyArgsFor }
