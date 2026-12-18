@@ -62,15 +62,16 @@ cd host && npm install && npm start
 
 VB 与原版并存安装，首次启动时由宿主自动完成迁移，**对原版数据只读，不改写、不删除**：
 
-1. **发现原版数据**：自动扫描原版用户数据目录（如 `%APPDATA%\VirtualBrowser`、`%LOCALAPPDATA%\VirtualBrowser`、其 `User Data` 子目录以及原版安装目录下的 `.user-data`），读取 Chromium `Local Storage/leveldb`。
-2. **读取并快照**：把原版 `list`、`group`、`GlobalData` 等键读入宿主状态，并写出一份快照 `%LOCALAPPDATA%\VB\migration\legacy-snapshot-*.json`（原目录保持原样；认证 token 类键不入快照、不导入）。
+1. **发现原版数据**：自动扫描原版用户数据目录（`%APPDATA%\VirtualBrowser`、`%LOCALAPPDATA%\VirtualBrowser`、其 `User Data` 子目录、`%APPDATA%\virtual-browser` 以及原版安装目录下的 `.user-data`）：
+   - **原版 2.4.x（已实测 2.4.0 发布版）**：读取 `VirtualBrowser\User Data\virtual.dat`（环境列表，格式为 `{"users":[...]}`）和 `global.dat`（全局设置，双层 JSON 字符串）；分组由各环境的 `group` 字段自动生成。环境浏览器配置目录按 id 匹配（如 `User Data\1`）后首次启动时复制。
+   - **更早的 2.3 及之前界面数据**：读取 Chromium `Local Storage/leveldb` 中的 `list`、`group`、`GlobalData`。
+   - **原版 3.x**：使用不同的私有存储，请在原版中导出环境 JSON 后在 VB「浏览器列表 → 导入」，或手工重建。
+2. **读取并快照**：把识别到的 `list`、`group`、`GlobalData` 写入宿主状态，并另存一份 `%LOCALAPPDATA%\VB\migration\legacy-snapshot-*.json`（原目录保持原样、只读；认证 token 类键不入快照、不导入）。
 3. **注入控制台**：首次打开控制台时，在应用脚本执行前把这些键写入 VB 自己的 `localStorage`；随后 fork 自带的 `vb_pre_upgrade_snapshot` 逻辑会再保存一份升级前快照，可在「备份与恢复」页一键恢复。
 4. **环境浏览器数据**：按环境 id 匹配原版 Chromium 配置目录（如 `1`、`env-1`、`profile-1` 等），首次启动该环境时**复制**到 VB 自己的配置目录再使用（复制前自动剔除锁文件，源目录不变）。
 5. 之后任何导入/恢复仍会先写入 `vb_last_restore_backup` 再覆盖，只写入备份中存在的键，不删除其他键。
 
-> 原版 3.x 的新界面把环境数据存到了不同的私有存储。若你的原版是 3.x，可在原版中导出环境 JSON，再在 VB 的「浏览器列表 → 导入」中导入；或者直接用新版 VB 重新创建环境。VB 不会修改原版数据，可随时回退对比。
->
-> 未检测到原版数据时，可用 `node host/scripts/import-legacy.js --data-dir=<VB数据目录> --legacy-dir=<原版数据目录>` 手动导入。
+> 建议首次启动 VB 前关闭原版 VirtualBrowser。若未自动检测到（例如自定义了缓存目录），可用 `node host/scripts/import-legacy.js --data-dir=<VB数据目录> --legacy-dir=<原版数据目录>` 手动导入。
 
 ## 本地登录
 

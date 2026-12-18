@@ -43,4 +43,6 @@ jobs:
           chmod +x /tmp/chrome-cft/chrome-linux64/chrome
 
       - name: Run host test suite
+        env:
+          VB_NO_SANDBOX: '1'
         run: cd host && VB_CHROME=/tmp/chrome-cft/chrome-linux64/chrome npm test

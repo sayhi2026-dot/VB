@@ -282,23 +282,18 @@ function findLegacyProfiles(roots, envList) {
   const foundRoots = []
   for (const root of roots) {
     walkDirs(root, 5, (dir, entries) => {
-      const hasCookies = entries.some(
-        ent =>
-          ent.isFile() &&
-          (ent.name === 'Cookies' || ent.name === 'Network Persistent State' || ent.name === 'History')
-      )
-      if (!hasCookies) return
-      // Determine the user-data-dir root for this profile.
+      const files = new Set(entries.filter(ent => ent.isFile()).map(ent => ent.name))
+      if (!files.has('Cookies') && !files.has('Network Persistent State')) return
       const base = path.basename(dir)
-      if (base === 'Default') foundRoots.push(path.dirname(dir))
-      else if (base === 'Network' && path.basename(path.dirname(dir)) === 'Default') {
+      if (base === 'Network' && path.basename(path.dirname(dir)) === 'Default') {
         foundRoots.push(path.dirname(path.dirname(dir)))
-      } else if (['Cookies', 'History', 'Network Persistent State'].includes(base)) {
-        // ignore files
+      } else if (base === 'Default') {
+        foundRoots.push(path.dirname(dir))
       } else if (entries.some(ent => ent.isDirectory() && ent.name === 'Default')) {
         foundRoots.push(dir)
       } else {
-        foundRoots.push(path.dirname(dir))
+        // profile folder itself contains Cookies/History directly
+        foundRoots.push(dir)
       }
     })
   }
@@ -328,6 +323,71 @@ function readJsonIfExists(file) {
     // ignore
   }
   return null
+}
+
+function parseLooseJson(text) {
+  let value = JSON.parse(text)
+  if (typeof value === 'string') value = JSON.parse(value)
+  return value
+}
+
+/**
+ * VirtualBrowser 2.4 moved environment data from the UI's localStorage to
+ * plain JSON files in `<appData>/VirtualBrowser/User Data/`:
+ *   virtual.dat -> {"users":[...]}   (same item schema the UI uses)
+ *   global.dat  -> JSON string containing the GlobalData object
+ * Groups are not stored separately in 2.4 (each item carries `group`), so we
+ * derive a group list from the environments for the fork's group page.
+ */
+function scanLegacyDatFiles(root) {
+  const dirs = new Map()
+  walkDirs(root, 6, (dir, entries) => {
+    for (const ent of entries) {
+      if (!ent.isFile()) continue
+      if (ent.name === 'virtual.dat' || ent.name === 'global.dat') {
+        if (!dirs.has(dir)) dirs.set(dir, {})
+        dirs.get(dir)[ent.name] = path.join(dir, ent.name)
+      }
+    }
+  })
+  const results = []
+  for (const [dir, files] of dirs) {
+    const kv = {}
+    let users = null
+    let globalData = null
+    try {
+      if (files['virtual.dat']) {
+        const parsed = parseLooseJson(fs.readFileSync(files['virtual.dat'], 'utf8'))
+        if (parsed && Array.isArray(parsed.users)) users = parsed.users
+        else if (Array.isArray(parsed)) users = parsed
+        if (users) kv.list = JSON.stringify({ users })
+      }
+    } catch (e) {
+      // unreadable/corrupt virtual.dat: leave it untouched and skip
+    }
+    try {
+      if (files['global.dat']) {
+        const parsed = parseLooseJson(fs.readFileSync(files['global.dat'], 'utf8'))
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          globalData = parsed
+          kv.GlobalData = JSON.stringify(parsed)
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+    if (Object.keys(kv).length === 0) continue
+    if (users && !kv.group) {
+      const names = []
+      for (const item of users) {
+        const g = item && typeof item.group === 'string' ? item.group.trim() : ''
+        if (g && !names.includes(g)) names.push(g)
+      }
+      if (names.length) kv.group = JSON.stringify(names.map((name, i) => ({ id: i + 1, name })))
+    }
+    results.push({ type: 'dat', root, dbDir: dir, origin: 'dat', kv })
+  }
+  return results
 }
 
 /**
@@ -361,6 +421,8 @@ async function discoverAndImport({ dataDir, store, extraDirs }) {
         summary.sources.push({ dbDir, error: String(e && e.message ? e.message : e) })
       }
     }
+    // VirtualBrowser 2.4+: plain JSON files under VirtualBrowser/User Data/
+    for (const dat of scanLegacyDatFiles(root)) stores.push(dat)
   }
 
   let bestStore = null

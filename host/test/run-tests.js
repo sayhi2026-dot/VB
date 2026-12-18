@@ -201,6 +201,47 @@ async function testMigration() {
   ok('bootstrap acknowledgement + snapshot safety')
 }
 
+async function testMigration24Dat() {
+  // VirtualBrowser 2.4 stores data as JSON files under VirtualBrowser/User Data
+  const root = path.join(TMP, 'legacy24')
+  const dataDir = path.join(root, 'VirtualBrowser', 'User Data')
+  fs.mkdirSync(path.join(dataDir, '1', 'Default'), { recursive: true })
+  const users = [
+    {
+      id: 1,
+      name: '2.4 环境',
+      group: '电商',
+      os: 'Win 11',
+      proxy: { mode: 2, protocol: 'HTTP', host: '127.0.0.1', port: 8080, user: 'u', pass: 'p' },
+      ua: { mode: 1, value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0' },
+      'ua-language': { mode: 2, language: 'zh-CN', value: 'zh-CN,zh' },
+      'time-zone': { mode: 2, utc: 'Asia/Shanghai', locale: 'zh-CN' },
+      homepage: { mode: 0, value: '' }
+    }
+  ]
+  fs.writeFileSync(path.join(dataDir, 'virtual.dat'), JSON.stringify({ users }))
+  // observed 2.4 format: double-encoded JSON string
+  fs.writeFileSync(
+    path.join(dataDir, 'global.dat'),
+    JSON.stringify(JSON.stringify({ apiLink: 'https://ipwho.is/', theme: 'dark', custom: '2.4全局' }))
+  )
+  fs.writeFileSync(path.join(dataDir, '1', 'Default', 'Cookies'), 'old-cookies')
+  const before = dirHash(root)
+  const store = new Store(path.join(TMP, 'data-24dat'))
+  const summary = await discoverAndImport({ dataDir: path.join(TMP, 'data-24dat'), store, extraDirs: [root] })
+  assert.strictEqual(summary.found, true)
+  assert.strictEqual(store.browserList.length, 1)
+  assert.strictEqual(store.browserList[0].name, '2.4 环境')
+  assert.strictEqual(store.globalData.custom, '2.4全局')
+  assert.strictEqual(summary.profileMap['1'], path.join(dataDir, '1'))
+  const boot = loadPendingBootstrap(path.join(TMP, 'data-24dat'))
+  assert.ok(boot.list.includes('2.4 环境'))
+  assert.ok(boot.group.includes('电商'), 'group list derived from 2.4 items')
+  assert.ok(boot.GlobalData.includes('2.4全局'))
+  assert.strictEqual(dirHash(root), before, '2.4 data files must not be modified')
+  ok('VirtualBrowser 2.4 virtual.dat/global.dat import + derived groups + profile copy source')
+}
+
 async function testHostApi() {
   const root = path.join(TMP, 'legacy-api')
   await makeLegacyFixture(root)
@@ -441,6 +482,7 @@ async function testLauncherFingerprint() {
 async function main() {
   log('Chrome runtime:', CHROME)
   await testMigration()
+  await testMigration24Dat()
   await testHostApi()
   await testUiAndWorkerInChrome()
   await testLauncherFingerprint()

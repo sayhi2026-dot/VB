@@ -262,6 +262,8 @@ class Launcher extends EventEmitter {
     if (process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0) {
       args.push('--no-sandbox')
     }
+    if (process.env.VB_NO_SANDBOX === '1') args.push('--no-sandbox')
+    args.push('--disable-dev-shm-usage')
     if (process.env.VB_DISABLE_GPU === '1') args.push('--disable-gpu')
     return args
   }

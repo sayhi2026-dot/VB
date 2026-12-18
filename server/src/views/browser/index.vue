@@ -1377,7 +1377,7 @@ export default {
           changed = true
         }
       }
-      if (typeof data['sec-ch-ua'].value === 'string') {
+      if (typeof data['sec-ch-ua'] !== 'undefined' && data['sec-ch-ua'] && typeof data['sec-ch-ua'].value === 'string') {
         data['sec-ch-ua'].value = [
           { brand: 'Chromium', version: chromiumCoreVer },
           { brand: 'Not=A?Brand', version: '99' }

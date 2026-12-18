@@ -47,13 +47,16 @@ The GitHub Actions workflow **Build Windows release** produces `VB-win64.zip` (U
 
 VB installs side by side and imports original data on first launch. The original data directory is **read-only**:
 
-1. Scans original user data locations (`%APPDATA%\VirtualBrowser`, `%LOCALAPPDATA%\VirtualBrowser`, their `User Data` subfolders, install-dir `.user-data`, etc.) for Chromium `Local Storage/leveldb`.
-2. Reads the legacy `list`, `group`, `GlobalData` keys into host state and writes a snapshot to `%LOCALAPPDATA%\VB\migration\legacy-snapshot-*.json` (auth tokens are excluded from snapshots/import).
+1. Scans original user data locations (`%APPDATA%\VirtualBrowser`, `%LOCALAPPDATA%\VirtualBrowser`, their `User Data` subfolders, `%APPDATA%\virtual-browser`, install-dir `.user-data`):
+   - **VirtualBrowser 2.4.x (verified against the 2.4.0 release runtime)**: reads `VirtualBrowser\User Data\virtual.dat` (environment list, `{"users":[...]}`) and `global.dat` (global settings, double-encoded JSON string); groups are derived from each item's `group` field; per-environment Chromium profile dirs (e.g. `User Data\1`) are copied on first launch.
+   - **Older 2.3-and-earlier UI data**: reads `list`, `group`, `GlobalData` from Chromium `Local Storage/leveldb`.
+   - **3.x**: uses a different private store; export environment JSON from the original app and import it in VB, or recreate manually.
+2. Writes the imported `list`, `group`, `GlobalData` into host state and saves a read-only snapshot to `%LOCALAPPDATA%\VB\migration\legacy-snapshot-*.json` (auth tokens are excluded from snapshots/import).
 3. Injects those keys into VB's own `localStorage` before the console bundle runs; the fork's own `vb_pre_upgrade_snapshot` logic then also saves a pre-upgrade copy restorable from the Backup page.
 4. Copies matching legacy per-environment Chromium profile dirs into VB's own profile dir on first use (source untouched, lock files stripped).
 5. Every import/restore still writes `vb_last_restore_backup` first and only writes keys present in the backup.
 
-Manual import: `node host/scripts/import-legacy.js --data-dir=<VB data dir> --legacy-dir=<legacy data dir>`.
+Close the original VirtualBrowser before first launching VB. If auto-detection misses a custom cache directory, run `node host/scripts/import-legacy.js --data-dir=<VB data dir> --legacy-dir=<legacy data dir>`.
 
 ## Backup & local login
 
