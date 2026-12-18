@@ -89,4 +89,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          gh release create $tag dist/VB-win64.zip --title "VB $tag" --notes "Open-source Chromium host + bundled UIs. Installs side-by-side and imports original VirtualBrowser data on first launch."
+          $ErrorActionPreference = "Continue"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag dist/VB-win64.zip --title "VB $tag" --notes "Open-source Chromium host + bundled UIs. Installs side-by-side and imports original VirtualBrowser data on first launch."
+          } else {
+            gh release upload $tag dist/VB-win64.zip --clobber
+          }
