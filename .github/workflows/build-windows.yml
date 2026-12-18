@@ -11,6 +11,7 @@ jobs:
     runs-on: windows-latest
     env:
       npm_config_replace_registry_host: always
+      VB_VERSION: '0.3.2'
     steps:
       - uses: actions/checkout@v4
 
@@ -67,20 +68,41 @@ jobs:
           @"
           VB — 开源指纹浏览器控制台
 
-          安装：双击本目录的“安装 VB.cmd”（安装到 %LOCALAPPDATA%\Programs\VB，并创建桌面快捷方式）。
+          安装：双击 VB-Setup.exe（安装到 %LOCALAPPDATA%\Programs\VB，自动创建桌面快捷方式，开始菜单也会创建）。
+          也可以解压 VB-win64.zip 后运行“安装 VB.cmd”。
           数据：程序数据在 %LOCALAPPDATA%\VB；不会修改原版 VirtualBrowser 的任何数据。
           首次启动：自动检测并导入原版 VirtualBrowser 的环境/分组/全局设置与浏览器配置目录（只读原数据，导入前自动快照）。
-          卸载：“设置 → 应用”中卸载，或运行程序目录里的 uninstall.ps1；用户数据默认保留。
+          卸载：在“设置 → 应用”中卸载 Virtual Browser (VB)，或运行程序目录里的 uninstall.exe；用户数据默认保留。
           "@ | Set-Content -Encoding UTF8 dist\VB\README.txt
 
       - name: Create zip
         shell: pwsh
         run: Compress-Archive -Path "dist\VB\*" -DestinationPath "dist\VB-win64.zip" -Force
 
+      - name: Build EXE installer (NSIS)
+        shell: pwsh
+        run: |
+          $mk = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
+          if (!(Test-Path $mk)) { $mk = Join-Path $env:ProgramFiles "NSIS\makensis.exe" }
+          if (!(Test-Path $mk)) {
+            choco install nsis -y --no-progress
+            $mk = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
+          }
+          $root = (Get-Location).Path
+          & $mk "/DHERE=$root\host\windows" "/DSRC=$root\dist\VB" "/DOUT=$root\dist\VB-Setup.exe" "/DVERSION=$env:VB_VERSION" "$root\host\windows\installer.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
+          if (!(Test-Path "dist\VB-Setup.exe")) { throw "VB-Setup.exe not produced" }
+          Get-Item "dist\VB-Setup.exe" | Select-Object Name, Length
+
       - uses: actions/upload-artifact@v4
         with:
           name: VB-win64
           path: dist/VB-win64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VB-Setup
+          path: dist/VB-Setup.exe
 
       - name: Create release on tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -92,7 +114,7 @@ jobs:
           $ErrorActionPreference = "Continue"
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag dist/VB-win64.zip --title "VB $tag" --notes "Open-source Chromium host + bundled UIs. Installs side-by-side and imports original VirtualBrowser data on first launch."
+            gh release create $tag dist/VB-win64.zip dist/VB-Setup.exe --title "VB $tag" --notes "Open-source Chromium host + bundled UIs. Run VB-Setup.exe to install (desktop shortcut created automatically). Installs side-by-side and imports original VirtualBrowser data on first launch."
           } else {
-            gh release upload $tag dist/VB-win64.zip --clobber
+            gh release upload $tag dist/VB-win64.zip dist/VB-Setup.exe --clobber
           }

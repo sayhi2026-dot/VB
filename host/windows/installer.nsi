@@ -1,0 +1,75 @@
+Unicode true
+!include "MUI2.nsh"
+
+!ifndef SRC
+  !define SRC "dist\VB"
+!endif
+!ifndef OUT
+  !define OUT "dist\VB-Setup.exe"
+!endif
+!ifndef HERE
+  !define HERE "."
+!endif
+!ifndef VERSION
+  !define VERSION "0.3.2"
+!endif
+
+!define APPNAME "Virtual Browser"
+Name "${APPNAME}"
+Caption "${APPNAME} 安装"
+OutFile "${OUT}"
+InstallDir "$LOCALAPPDATA\Programs\VB"
+InstallDirRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB" "InstallLocation"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+ShowInstDetails show
+ShowUnInstDetails show
+
+!define MUI_ABORTWARNING
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "English"
+
+Section "Virtual Browser" SecMain
+  SectionIn RO
+  InitPluginsDir
+  File /oname=$PLUGINSDIR\stop-vb.ps1 "${HERE}\stop-vb.ps1"
+  DetailPrint "正在关闭正在运行的 VB..."
+  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-vb.ps1" "$INSTDIR"'
+  Sleep 500
+
+  SetOutPath "$INSTDIR"
+  File /r "${SRC}\*.*"
+
+  CreateDirectory "$SMPROGRAMS"
+  CreateShortCut "$DESKTOP\VB.lnk" "$WINDIR\System32\wscript.exe" '"$INSTDIR\VB.vbs"' "$INSTDIR\ui\server\favicon.ico"
+  CreateShortCut "$SMPROGRAMS\VB.lnk" "$WINDIR\System32\wscript.exe" '"$INSTDIR\VB.vbs"' "$INSTDIR\ui\server\favicon.ico"
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB" "DisplayName" "${APPNAME} (VB)"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB" "Publisher" "VB open-source"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB" "DisplayIcon" "$INSTDIR\ui\server\favicon.ico"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB" "NoModify" 1
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB" "NoRepair" 1
+SectionEnd
+
+Section "Uninstall"
+  InitPluginsDir
+  File /oname=$PLUGINSDIR\stop-vb.ps1 "${HERE}\stop-vb.ps1"
+  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-vb.ps1" "$INSTDIR"'
+  Sleep 500
+  Delete "$DESKTOP\VB.lnk"
+  Delete "$SMPROGRAMS\VB.lnk"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB"
+  RMDir /r "$INSTDIR"
+  ; %LOCALAPPDATA%\VB (user data) and original VirtualBrowser data are kept.
+SectionEnd

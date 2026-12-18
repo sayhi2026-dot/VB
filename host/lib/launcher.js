@@ -30,6 +30,48 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
+/**
+ * Keep the browser's new-tab page clean: no shortcut tiles (VB pages /
+ * original-author site / Chrome Web Store), no copied custom beach theme.
+ * Applied to our own profile dirs only.
+ */
+function prepareProfile(profileDir) {
+  try {
+    const def = path.join(profileDir, 'Default')
+    fs.mkdirSync(def, { recursive: true })
+    for (const f of ['Top Sites', 'Top Sites-journal', 'Shortcuts', 'Shortcuts-journal']) {
+      try {
+        fs.rmSync(path.join(def, f), { force: true })
+      } catch (e) {
+        // ignore
+      }
+    }
+    const pf = path.join(def, 'Preferences')
+    let prefs = {}
+    try {
+      prefs = JSON.parse(fs.readFileSync(pf, 'utf8')) || {}
+    } catch (e) {
+      prefs = {}
+    }
+    prefs.ntp = {
+      shortcust_visible: false,
+      shortcuts_visible: false,
+      custom_links_visible: false,
+      enterprise_shortcuts_visible: false,
+      personal_shortcuts_visible: false,
+      use_most_visited_tiles: false,
+      show_all_most_visited_tiles: false
+    }
+    if (prefs.extensions && typeof prefs.extensions === 'object') delete prefs.extensions.theme
+    if (prefs.browser && typeof prefs.browser === 'object') delete prefs.browser.theme
+    // Clean blank new-tab page instead of Google shortcuts/search background.
+    prefs.newtab_page_location_override = 'about:blank'
+    fs.writeFileSync(pf, JSON.stringify(prefs))
+  } catch (e) {
+    // non-fatal: browser still launches, just with default new-tab page
+  }
+}
+
 function findChrome(appRoot) {
   const candidates = []
   if (process.env.VB_CHROME) candidates.push(process.env.VB_CHROME)
@@ -282,6 +324,7 @@ class Launcher extends EventEmitter {
   launchUi(url) {
     const profileDir = path.join(this.dataDir, 'ui-profile')
     fs.mkdirSync(profileDir, { recursive: true })
+    prepareProfile(profileDir)
     const args = [
       ...this.baseArgs(profileDir),
       `--app=${url}`,
@@ -323,6 +366,7 @@ class Launcher extends EventEmitter {
       }
     }
     fs.mkdirSync(profileDir, { recursive: true })
+    prepareProfile(profileDir)
 
     const cfg = buildConfig(env, geo)
     const args = [
@@ -537,4 +581,4 @@ class Launcher extends EventEmitter {
   }
 }
 
-module.exports = { Launcher, buildConfig, findChrome, fingerprintScript, resolveScreen, resolveTimezone, proxyArgsFor }
+module.exports = { Launcher, buildConfig, findChrome, fingerprintScript, resolveScreen, resolveTimezone, proxyArgsFor, prepareProfile }
