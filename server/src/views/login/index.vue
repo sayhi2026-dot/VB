@@ -9,6 +9,10 @@
       label-position="left"
     >
       <div class="title-container">
+        <div class="vb-login-brand">
+          <span class="vb-login-logo">V</span>
+          <span class="vb-login-name">Virtual Browser</span>
+        </div>
         <h3 class="title">
           {{ isSetup ? $t('login.setupTitle') : $t('login.title') }}
         </h3>

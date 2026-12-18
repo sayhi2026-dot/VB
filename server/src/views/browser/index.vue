@@ -31,28 +31,28 @@
           </el-dropdown-menu>
         </el-dropdown>
       </div>
-      <div style="display: flex">
+      <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px">
+        <el-button class="filter-item" icon="el-icon-refresh" @click="handleRefresh">刷新</el-button>
         <el-select
           v-model="listQuery.group"
           filterable
           clearable
-          :placeholder="$t('group.filter')"
-          style="width: 150px; margin-right: 10px"
+          :placeholder="'按分组筛选'"
+          style="width: 140px"
           @change="handleFilter"
         >
           <el-option v-for="item in GroupList" :key="item.id" :value="item.name" />
         </el-select>
         <el-input
           v-model="listQuery.title"
-          :placeholder="$t('browser.name')"
-          style="width: 200px"
+          :placeholder="'搜索名称/分组/备注'"
+          style="width: 210px"
           class="filter-item"
           @keyup.enter.native="handleFilter"
         />
         <el-button v-waves class="filter-item" icon="el-icon-search" @click="handleFilter">
           {{ $t('browser.search') }}
         </el-button>
-        <el-button @click="showSettingsDialog">IP查询API设置</el-button>
         <el-upload
           action=""
           accept=".json"
@@ -60,11 +60,12 @@
           :show-file-list="false"
           :on-change="onImport"
         >
-          <el-button style="margin-left: 10px">{{ $t('browser.import.import') }}</el-button>
+          <el-button class="filter-item">{{ $t('browser.import.import') }}</el-button>
         </el-upload>
-        <el-button style="margin-left: 10px" @click="onExport">
+        <el-button class="filter-item" @click="onExport">
           {{ $t('browser.import.export') }}
         </el-button>
+        <el-button class="filter-item vb-soft-btn" @click="showSettingsDialog">IP查询API设置</el-button>
       </div>
     </div>
 
@@ -79,26 +80,26 @@
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="60" align="center" />
-      <el-table-column :label="$t('browser.id')" prop="id" sortable align="center" width="80">
+      <el-table-column :label="'序号'" prop="id" sortable align="center" width="80">
         <template slot-scope="{ row }">
           <span>{{ row.id }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="$t('browser.name')" min-width="80px">
+      <el-table-column :label="$t('browser.name')" min-width="140px">
         <template slot-scope="{ row }">
           <span>{{ row.name }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="$t('group.group')" min-width="50px">
+      <el-table-column :label="$t('group.group')" min-width="110px">
         <template slot-scope="{ row }">
           <el-tooltip class="item" effect="dark" content="点击编辑分组" placement="top">
-            <el-button type="text" @click="handleEditGroup(row)">
+            <span class="vb-group-tag" @click="handleEditGroup(row)">
               {{ row.group }}
-            </el-button>
+            </span>
           </el-tooltip>
         </template>
       </el-table-column>
-      <el-table-column label="代理" width="300px">
+      <el-table-column label="代理" width="240px" show-overflow-tooltip>
         <template slot-scope="{ row }">
           <span>
             <template v-if="row.proxy.mode === 0">默认</template>
@@ -112,19 +113,25 @@
           </span>
         </template>
       </el-table-column>
+      <el-table-column label="备注" min-width="110px" show-overflow-tooltip>
+        <template slot-scope="{ row }">
+          <span class="vb-note">{{ row.note || row.remark || '' }}</span>
+        </template>
+      </el-table-column>
       <el-table-column
-        :label="$t('browser.date')"
+        :label="'创建时间'"
         sortable
         prop="timestamp"
-        width="150px"
+        width="170px"
         align="center"
       >
         <template slot-scope="{ row }">
           <span>{{ row.timestamp | parseTime('{y}-{m}-{d} {h}:{i}') }}</span>
+          <span v-if="row.lastLaunch" class="vb-date-sub">{{ row.lastLaunch | parseTime('{y}-{m}-{d} {h}:{i}') }}</span>
         </template>
       </el-table-column>
 
-      <el-table-column :label="$t('browser.launch')" class-name="status-col" width="120">
+      <el-table-column :label="$t('browser.launch')" class-name="status-col" width="100">
         <template slot-scope="{ row }">
           <el-button
             type="primary"
@@ -148,23 +155,41 @@
       <el-table-column
         :label="$t('browser.actions')"
         align="center"
-        width="200"
+        width="110"
         class-name="small-padding fixed-width"
       >
         <template slot-scope="{ row, $index }">
-          <el-button type="primary" @click="handleUpdate(row)">
-            {{ $t('browser.edit') }}
-          </el-button>
+          <div class="vb-op-col">
+            <el-button type="primary" size="mini" @click="handleUpdate(row)">
+              {{ $t('browser.edit') }}
+            </el-button>
+            <el-button
+              v-if="row.status != 'deleted'"
+              type="danger"
+              size="mini"
+              @click="handleDelete(row, $index)"
+            >
+              {{ $t('browser.delete') }}
+            </el-button>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="常用" align="center" width="70">
+        <template slot-scope="{ row }">
           <el-button
-            v-if="row.status != 'deleted'"
-            type="danger"
-            @click="handleDelete(row, $index)"
-          >
-            {{ $t('browser.delete') }}
-          </el-button>
+            type="text"
+            :icon="favorites[row.id] ? 'el-icon-star-on' : 'el-icon-star-off'"
+            :style="{ color: favorites[row.id] ? '#f5a623' : '#c0c4cc', fontSize: '18px' }"
+            @click="toggleFavorite(row)"
+          />
         </template>
       </el-table-column>
     </el-table>
+
+    <div class="vb-page-footer">
+      <span class="vb-footer-link">免责声明</span>
+      <span>共 {{ list.length }} 条</span>
+    </div>
 
     <el-drawer
       :title="$t(dialogStatus == 'create' ? 'browser.add' : 'browser.edit')"
@@ -852,6 +877,7 @@ export default {
       tableKey: 0,
       list: null,
       listLoading: true,
+      favorites: {},
       listQuery: {
         page: 1,
         limit: 5,
@@ -1103,6 +1129,12 @@ export default {
     fontList = getFontList()
   },
   async mounted() {
+    try {
+      const fav = JSON.parse(localStorage.getItem('vb_favorites') || '{}')
+      if (fav && typeof fav === 'object') this.favorites = fav
+    } catch (e) {
+      // ignore
+    }
     this.checkApiLinkSet()
     this.GroupList = await getGroupList()
     this.GroupList.unshift({
@@ -1123,6 +1155,22 @@ export default {
     handleFilter() {
       this.listQuery.page = 1
       this.searchList()
+    },
+    handleRefresh() {
+      this.getList()
+    },
+    toggleFavorite(row) {
+      const id = row.id
+      if (this.favorites[id]) {
+        this.$delete(this.favorites, id)
+      } else {
+        this.$set(this.favorites, id, true)
+      }
+      try {
+        localStorage.setItem('vb_favorites', JSON.stringify(this.favorites))
+      } catch (e) {
+        // ignore
+      }
     },
     handleSelectionChange(selection) {
       this.selectedRows = selection
@@ -1818,9 +1866,11 @@ export default {
         if (this.listQuery.title) {
           const searchQueryLower = this.listQuery.title.toLowerCase()
           this.list = fullList.filter(item => {
-            const itemName = String(item.name)
-            const itemId = String(item.id)
-            return itemName.includes(searchQueryLower) || itemId.includes(searchQueryLower)
+            const text = [item.name, item.id, item.group, item.note, item.remark]
+              .filter(v => v !== undefined && v !== null)
+              .join(' ')
+              .toLowerCase()
+            return text.includes(searchQueryLower)
           })
         } else {
           this.list = fullList

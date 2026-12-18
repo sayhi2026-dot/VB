@@ -1,106 +1,324 @@
 <template>
-  <div :class="classObj" class="app-wrapper">
-    <div
-      v-if="device === 'mobile' && sidebar.opened"
-      class="drawer-bg"
-      @click="handleClickOutside"
-    />
-    <sidebar class="sidebar-container" />
-    <div :class="{ hasTagsView: needTagsView }" class="main-container">
-      <div :class="{ 'fixed-header': fixedHeader }">
-        <navbar />
-        <tags-view v-if="needTagsView" />
-      </div>
-      <app-main />
-      <right-panel v-if="showSettings">
-        <settings />
-      </right-panel>
+  <div class="vb-shell" :class="{ 'vb-dark': isDark }">
+    <aside class="vb-side">
+      <router-link to="/index" class="vb-logo" title="Virtual Browser">
+        <span class="vb-logo-mark">V</span>
+      </router-link>
+      <nav class="vb-nav">
+        <router-link
+          v-for="item in navItems"
+          :key="item.path"
+          :to="item.path"
+          class="vb-nav-item"
+          :class="{ active: isActive(item.path) }"
+          :title="item.label"
+        >
+          <i :class="item.icon" />
+        </router-link>
+      </nav>
+    </aside>
+
+    <div class="vb-main">
+      <header class="vb-topbar">
+        <div class="vb-crumb">
+          <i class="el-icon-s-fold vb-collapse" />
+          <template v-for="(part, idx) in breadcrumb">
+            <span :key="'s' + idx" class="vb-crumb-sep">/</span>
+            <span :key="'t' + idx" class="vb-crumb-item">{{ part }}</span>
+          </template>
+        </div>
+
+        <div class="vb-tools">
+          <button class="vb-tool-btn" title="主题" @click="isDark = !isDark">
+            <i :class="isDark ? 'el-icon-sunny' : 'el-icon-moon'" />
+          </button>
+          <lang-select class="vb-lang" />
+          <button class="vb-tool-btn vb-tool-text" @click="refreshPage">
+            <i class="el-icon-refresh" /> {{ $t('navbar.refresh') }}
+          </button>
+          <el-dropdown trigger="click" class="vb-user" @command="handleCommand">
+            <span class="vb-user-inner">
+              <span class="vb-avatar"><i class="el-icon-user-solid" /></span>
+              <span class="vb-username">{{ username || 'admin' }}</span>
+              <i class="el-icon-arrow-down" />
+            </span>
+            <el-dropdown-menu slot="dropdown">
+              <el-dropdown-item command="logout">{{ $t('navbar.logOut') }}</el-dropdown-item>
+            </el-dropdown-menu>
+          </el-dropdown>
+        </div>
+      </header>
+
+      <main class="vb-content">
+        <router-view />
+      </main>
     </div>
   </div>
 </template>
 
 <script>
-import RightPanel from '@/components/RightPanel'
-import { AppMain, Navbar, Settings, Sidebar, TagsView } from './components'
-import ResizeMixin from './mixin/ResizeHandler'
-import { mapState } from 'vuex'
+import LangSelect from '@/components/LangSelect'
+import { getLocalUsername } from '@/utils/localAuth'
 
 export default {
   name: 'Layout',
-  components: {
-    AppMain,
-    Navbar,
-    RightPanel,
-    Settings,
-    Sidebar,
-    TagsView
-  },
-  mixins: [ResizeMixin],
-  computed: {
-    ...mapState({
-      sidebar: state => state.app.sidebar,
-      device: state => state.app.device,
-      showSettings: state => state.settings.showSettings,
-      needTagsView: state => state.settings.tagsView,
-      fixedHeader: state => state.settings.fixedHeader
-    }),
-    classObj() {
-      return {
-        hideSidebar: !this.sidebar.opened,
-        openSidebar: this.sidebar.opened,
-        withoutAnimation: this.sidebar.withoutAnimation,
-        mobile: this.device === 'mobile'
-      }
+  components: { LangSelect },
+  data() {
+    return {
+      isDark: false,
+      username: ''
     }
   },
+  computed: {
+    navItems() {
+      return [
+        {
+          path: '/index',
+          icon: 'el-icon-monitor',
+          label: this.$t('route.browser') + ' / ' + this.$t('route.browser_list')
+        },
+        { path: '/group', icon: 'el-icon-folder-opened', label: this.$t('route.group') },
+        { path: '/backup', icon: 'el-icon-document', label: this.$t('route.backup') }
+      ]
+    },
+    breadcrumb() {
+      const path = this.$route.path
+      if (path === '/index' || path === '/') return [this.$t('route.browser'), '环境列表']
+      if (path === '/group') return [this.$t('route.browser'), this.$t('route.group')]
+      if (path.startsWith('/backup')) return [this.$t('route.backup')]
+      const titles = (this.$route.matched || [])
+        .map(r => r.meta && r.meta.title)
+        .filter(Boolean)
+        .map(t => this.$t('route.' + t))
+      return titles.length ? titles : ['Virtual Browser']
+    }
+  },
+  created() {
+    this.username = getLocalUsername()
+  },
   methods: {
-    handleClickOutside() {
-      this.$store.dispatch('app/closeSideBar', { withoutAnimation: false })
+    isActive(path) {
+      return path === '/index'
+        ? this.$route.path === '/index' || this.$route.path === '/'
+        : this.$route.path.startsWith(path)
+    },
+    refreshPage() {
+      window.location.reload()
+    },
+    handleCommand(cmd) {
+      if (cmd === 'logout') {
+        this.$store.dispatch('user/logout').then(() => {
+          this.$router.push('/login')
+        })
+      }
     }
   }
 }
 </script>
 
-<style lang="scss" scoped>
-@import '~@/styles/mixin.scss';
-@import '~@/styles/variables.scss';
+<style lang="scss">
+.vb-shell {
+  --vb-side: #0f172a;
+  --vb-bg: #f5f6fa;
+  --vb-card: #ffffff;
+  --vb-text: #303133;
+  --vb-text-2: #606266;
+  --vb-text-3: #909399;
+  --vb-border: #e5e7eb;
+  --vb-primary: #6759f7;
+  --vb-primary-soft: #eeecff;
+  display: flex;
+  min-height: 100vh;
+  background: var(--vb-bg);
+  color: var(--vb-text);
 
-.app-wrapper {
-  @include clearfix;
-  position: relative;
-  height: 100%;
-  width: 100%;
-
-  &.mobile.openSidebar {
-    position: fixed;
-    top: 0;
+  &.vb-dark {
+    --vb-bg: #121212;
+    --vb-card: #1e1e1e;
+    --vb-text: #e6e6e6;
+    --vb-text-2: #b3b3b3;
+    --vb-text-3: #8a8f99;
+    --vb-border: #333;
   }
 }
 
-.drawer-bg {
-  background: #000;
-  opacity: 0.3;
-  width: 100%;
-  top: 0;
-  height: 100%;
-  position: absolute;
-  z-index: 999;
-}
-
-.fixed-header {
+.vb-side {
   position: fixed;
+  left: 0;
   top: 0;
-  right: 0;
-  z-index: 9;
-  width: calc(100% - #{$sideBarWidth});
-  transition: width 0.28s;
+  bottom: 0;
+  width: 60px;
+  background: var(--vb-side);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 1001;
 }
 
-.hideSidebar .fixed-header {
-  width: calc(100% - 54px);
-}
-
-.mobile .fixed-header {
+.vb-logo {
   width: 100%;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.vb-logo-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 800;
+  font-size: 16px;
+  font-family: Arial, sans-serif;
+  background: linear-gradient(145deg, #35d07f, #12a150);
+  box-shadow: 0 2px 6px rgba(18, 161, 80, 0.35);
+}
+
+.vb-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  margin-top: 14px;
+  gap: 6px;
+}
+.vb-nav-item {
+  position: relative;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  font-size: 19px;
+  transition: all 0.15s;
+  &:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.06);
+  }
+  &.active {
+    color: #fff;
+    background: rgba(103, 89, 247, 0.22);
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 10px;
+      bottom: 10px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--vb-primary);
+    }
+  }
+}
+
+.vb-main {
+  flex: 1;
+  margin-left: 60px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.vb-topbar {
+  height: 56px;
+  flex: none;
+  background: var(--vb-card);
+  border-bottom: 1px solid var(--vb-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px 0 14px;
+}
+
+.vb-crumb {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--vb-text-2);
+  .vb-collapse {
+    font-size: 18px;
+    margin-right: 12px;
+    color: var(--vb-text-2);
+  }
+  .vb-crumb-sep {
+    margin: 0 6px;
+    color: #c0c4cc;
+  }
+  .vb-crumb-item:last-child {
+    color: var(--vb-text);
+  }
+}
+
+.vb-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vb-tool-btn {
+  border: 0;
+  background: transparent;
+  color: var(--vb-text-2);
+  cursor: pointer;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  &:hover {
+    background: rgba(0, 0, 0, 0.04);
+    color: var(--vb-primary);
+  }
+}
+.vb-tool-text {
+  font-size: 13px;
+}
+.vb-lang {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  .international-icon {
+    font-size: 16px;
+    color: var(--vb-text-2);
+  }
+}
+.vb-user {
+  margin-left: 8px;
+  cursor: pointer;
+  .vb-user-inner {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--vb-text);
+  }
+  .vb-avatar {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #f59e0b;
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+  }
+  .vb-username {
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.vb-content {
+  flex: 1;
+  min-width: 0;
+  padding: 16px;
 }
 </style>

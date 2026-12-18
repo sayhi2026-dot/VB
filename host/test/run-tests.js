@@ -377,7 +377,7 @@ async function testUiAndWorkerInChrome() {
     `JSON.stringify({title: document.title, keys: Object.keys(localStorage), list: localStorage.getItem('list'), group: localStorage.getItem('group'), gd: localStorage.getItem('GlobalData'), done: localStorage.getItem('vb_host_bootstrap_done'), snap: localStorage.getItem('vb_pre_upgrade_snapshot'), mig: localStorage.getItem('vb_migration_v1_done'), body: (document.body.innerText||'').slice(0,200)})`
   )
   const parsed = JSON.parse(info)
-  assert.strictEqual(parsed.title, 'VB')
+  assert.strictEqual(parsed.title, 'Virtual Browser')
   assert.ok(parsed.keys.includes('list'), 'legacy list imported into localStorage')
   assert.ok(parsed.list.includes('淘宝-1'))
   assert.ok(parsed.group.includes('默认分组'))

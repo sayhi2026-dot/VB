@@ -26,7 +26,8 @@ export default {
     logOut: 'Log Out',
     profile: 'Profile',
     theme: 'Theme',
-    size: 'Global Size'
+    size: 'Global Size',
+    refresh: 'Refresh'
   },
   login: {
     title: 'Local Login',
