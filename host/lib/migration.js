@@ -540,6 +540,36 @@ function acknowledgeBootstrap(dataDir, store) {
  * Copy a legacy Chromium profile into our own profile dir, never touching the
  * source. Lock/singleton files are excluded so Chrome starts cleanly.
  */
+const PROFILE_SKIP_BASENAMES = new Set([
+  'SingletonLock',
+  'SingletonCookie',
+  'SingletonSocket',
+  'lockfile',
+  'DevToolsActivePort',
+  'LOCK'
+])
+const PROFILE_SKIP_DIRS = new Set([
+  'Cache',
+  'Code Cache',
+  'GPUCache',
+  'DawnCache',
+  'DawnGraphiteCache',
+  'DawnWebGPUCache',
+  'ShaderCache',
+  'GrShaderCache',
+  'Crashpad',
+  'BrowserMetrics',
+  'component_crx_cache',
+  'CacheStorage',
+  'OptimizationGuidePredictionModels'
+])
+function skipProfileEntry(source, root) {
+  const base = path.basename(source)
+  if (PROFILE_SKIP_BASENAMES.has(base)) return false
+  if (source !== root && PROFILE_SKIP_DIRS.has(base)) return false
+  return true
+}
+
 function copyLegacyProfile(src, dst) {
   if (!src || !fs.existsSync(src)) return false
   if (fs.existsSync(dst) && fs.readdirSync(dst).length > 0) return false
@@ -548,24 +578,35 @@ function copyLegacyProfile(src, dst) {
     recursive: true,
     force: false,
     errorOnExist: false,
-    filter: source => {
-      const base = path.basename(source)
-      if (
-        base === 'SingletonLock' ||
-        base === 'SingletonCookie' ||
-        base === 'SingletonSocket' ||
-        base === 'lockfile' ||
-        base === 'DevToolsActivePort' ||
-        base === 'LOCK'
-      ) {
-        return false
-      }
-      return true
-    }
+    filter: source => skipProfileEntry(source, src)
   })
   for (const f of ['SingletonLock', 'SingletonCookie', 'SingletonSocket', 'lockfile', 'DevToolsActivePort']) {
     try {
       fs.rmSync(path.join(dst, f), { force: true })
+    } catch (e) {
+      // ignore
+    }
+  }
+  return true
+}
+
+/**
+ * Async version used by the launcher so a large legacy profile copy never
+ * blocks the host event loop (SSE / control-panel requests stay responsive).
+ */
+async function copyLegacyProfileAsync(src, dst) {
+  if (!src || !fs.existsSync(src)) return false
+  if (fs.existsSync(dst) && fs.readdirSync(dst).length > 0) return false
+  await fs.promises.mkdir(path.dirname(dst), { recursive: true })
+  await fs.promises.cp(src, dst, {
+    recursive: true,
+    force: false,
+    errorOnExist: false,
+    filter: source => skipProfileEntry(source, src)
+  })
+  for (const f of ['SingletonLock', 'SingletonCookie', 'SingletonSocket', 'lockfile', 'DevToolsActivePort']) {
+    try {
+      await fs.promises.rm(path.join(dst, f), { force: true })
     } catch (e) {
       // ignore
     }
@@ -583,6 +624,7 @@ module.exports = {
   loadPendingBootstrap,
   acknowledgeBootstrap,
   copyLegacyProfile,
+  copyLegacyProfileAsync,
   findLegacyProfiles,
   sanitizeLegacyKv
 }

@@ -79,6 +79,8 @@
         var msg = JSON.parse(ev.data);
         if (msg.type === 'state' && typeof window.updateLaunchState === 'function') {
           window.updateLaunchState();
+        } else if (msg.type === 'launch-error' && typeof window.updateLaunchError === 'function') {
+          window.updateLaunchError(msg.envId, msg.error);
         }
       } catch (e) {
         /* ignore */

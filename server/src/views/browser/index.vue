@@ -1095,10 +1095,18 @@ export default {
     window._updateState = runingIds => {
       this.list = (this.list || []).map(item => {
         item.isRunning = runingIds.includes(item.id.toString())
-        if (!item.isRunning) {
-          item.runLoading = false
-        }
+        item.runLoading = false
         return item
+      })
+    }
+    window.updateLaunchError = (envId, message) => {
+      ;(this.list || []).forEach(item => {
+        if (String(item.id) === String(envId)) item.runLoading = false
+      })
+      this.$notify.error({
+        title: '启动失败',
+        message: String(message || '未知错误'),
+        duration: 8000
       })
     }
   },

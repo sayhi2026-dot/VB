@@ -173,8 +173,8 @@ export default {
   font-weight: 800;
   font-size: 16px;
   font-family: Arial, sans-serif;
-  background: linear-gradient(145deg, #35d07f, #12a150);
-  box-shadow: 0 2px 6px rgba(18, 161, 80, 0.35);
+  background: linear-gradient(145deg, #60a5fa, #2563eb);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.35);
 }
 
 .vb-nav {

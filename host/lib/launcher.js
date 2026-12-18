@@ -6,7 +6,7 @@ const os = require('os')
 const { spawn } = require('child_process')
 const { EventEmitter } = require('events')
 const { CDP } = require('./cdp')
-const { copyLegacyProfile } = require('./migration')
+const { copyLegacyProfileAsync } = require('./migration')
 
 const WEBGL_FALLBACK = {
   Intel: 'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0)',
@@ -315,8 +315,9 @@ class Launcher extends EventEmitter {
     const legacyMap = (this.store.state.migration && this.store.state.migration.profileMap) || {}
     if (!fs.existsSync(profileDir) && legacyMap[id]) {
       try {
-        copyLegacyProfile(legacyMap[id], profileDir)
-        this.emit('log', `已从原版复制环境 ${id} 的浏览器数据（只读源目录，未修改原数据）`)
+        this.emit('log', `正在从原版复制环境 ${id} 的浏览器数据（只读源目录，跳过缓存）…`)
+        const copied = await copyLegacyProfileAsync(legacyMap[id], profileDir)
+        if (copied) this.emit('log', `已从原版复制环境 ${id} 的浏览器数据（只读源目录，未修改原数据）`)
       } catch (e) {
         this.emit('log', `复制原版环境 ${id} 数据失败：${e.message}`)
       }
@@ -371,11 +372,18 @@ class Launcher extends EventEmitter {
             break
           }
         }
+        // Fallback: Chromium prints the DevTools endpoint to stderr as well.
+        // Some Windows setups do not flush DevToolsActivePort reliably.
+        const m = stderrTail.match(/DevTools listening on (ws:\/\/\S+)/)
+        if (m) {
+          port = { wsUrl: m[1] }
+          break
+        }
         await sleep(100)
       }
-      if (!port) throw new Error('等待浏览器调试端口超时')
+      if (!port) throw new Error('等待浏览器调试端口超时' + (stderrTail ? '：' + stderrTail.slice(-400) : ''))
 
-      const cdp = new CDP(`ws://127.0.0.1:${port.port}${port.wsPath}`)
+      const cdp = new CDP(port.wsUrl || `ws://127.0.0.1:${port.port}${port.wsPath}`)
       entry.cdp = cdp
       await cdp.connect()
       await this._configureBrowser(cdp, entry, env.startUrl || env.__startUrl)

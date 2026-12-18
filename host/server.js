@@ -321,7 +321,12 @@ async function main() {
         const envForLaunch = { ...env, startUrl: startUrlFor(env), __startUrl: startUrlFor(env) }
         launcher.launchEnv(envForLaunch, geo).catch(err => {
           console.log('[host] 启动环境失败：', err.message)
-          broadcast({ type: 'state', running: launcher.runningIds() })
+          broadcast({
+            type: 'launch-error',
+            envId: id,
+            error: err.message || String(err),
+            running: launcher.runningIds()
+          })
         })
         return { data: true }
       }
