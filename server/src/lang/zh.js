@@ -4,6 +4,7 @@ export default {
     browser: '浏览器',
     browser_list: '列表',
     group: '分组管理',
+    backup: '备份与恢复',
     extensions: '插件',
     crx_store: '插件市场',
     crx_upload: '插件上传',
@@ -32,7 +33,13 @@ export default {
     size: '布局大小'
   },
   login: {
-    title: '系统登录',
+    title: '本地登录',
+    setupTitle: '初始化本地账户',
+    setupTip: '首次使用，请设置本机管理员账号和密码。凭据只保存在本机浏览器中。',
+    confirmPassword: '确认密码',
+    setupAndLogin: '设置并登录',
+    passwordMismatch: '两次输入的密码不一致',
+    localOnlyTip: '本地登录：不连接任何作者服务器或第三方服务。',
     logIn: '登录',
     username: '账号',
     password: '密码',

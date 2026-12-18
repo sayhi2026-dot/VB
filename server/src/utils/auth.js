@@ -1,9 +1,10 @@
-import Cookies from 'js-cookie'
+import { getSession } from '@/utils/localAuth'
 
 const TokenKey = 'Admin-Token'
 
 export function getToken() {
-  return localStorage.getItem(TokenKey) || 'admin-token'
+  const session = getSession()
+  return session ? session.token : null
 }
 
 export function setToken(token) {
@@ -11,5 +12,7 @@ export function setToken(token) {
 }
 
 export function removeToken() {
-  return Cookies.remove(TokenKey)
+  localStorage.removeItem(TokenKey)
+  localStorage.removeItem('vb_local_session')
+  return null
 }

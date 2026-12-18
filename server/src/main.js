@@ -1,6 +1,5 @@
 import Vue from 'vue'
 import Clipboard from 'v-clipboard'
-import Cookies from 'js-cookie'
 
 import 'normalize.css/normalize.css' // a modern alternative to CSS resets
 
@@ -19,6 +18,7 @@ import './permission' // permission control
 import './utils/error-log' // error log
 
 import * as filters from './filters' // global filters
+import { handleOAuthCallback, initAutoBackup, ensureMigrationSnapshot } from '@/utils/backup'
 
 /**
  * If you don't want to use mock-server
@@ -45,6 +45,15 @@ Object.keys(filters).forEach(key => {
 })
 
 Vue.config.productionTip = false
+
+// Preserve a copy of existing upstream data on the first launch of VB.
+ensureMigrationSnapshot()
+// Finish OneDrive OAuth redirect (if returning from Microsoft login) and
+// schedule optional automatic cloud backups. Entirely local/self-configured.
+handleOAuthCallback().catch(err => {
+  console.error('OAuth callback failed:', err)
+})
+initAutoBackup()
 
 new Vue({
   el: '#app',

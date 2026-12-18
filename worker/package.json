@@ -9,6 +9,7 @@
     "lint": "vue-cli-service lint"
   },
   "dependencies": {
+    "@thumbmarkjs/thumbmarkjs": "^1.13.0",
     "core-js": "^3.8.3",
     "element-plus": "^2.3.3",
     "random": "^4.1.0",

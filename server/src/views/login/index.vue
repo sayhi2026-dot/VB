@@ -10,9 +10,13 @@
     >
       <div class="title-container">
         <h3 class="title">
-          {{ $t('login.title') }}
+          {{ isSetup ? $t('login.setupTitle') : $t('login.title') }}
         </h3>
         <lang-select class="set-language" />
+      </div>
+
+      <div v-if="isSetup" class="setup-tip">
+        {{ $t('login.setupTip') }}
       </div>
 
       <el-form-item prop="username">
@@ -54,57 +58,44 @@
         </el-form-item>
       </el-tooltip>
 
+      <el-form-item v-if="isSetup" prop="confirmPassword">
+        <span class="svg-container">
+          <svg-icon icon-class="password" />
+        </span>
+        <el-input
+          v-model="loginForm.confirmPassword"
+          :type="passwordType"
+          :placeholder="$t('login.confirmPassword')"
+          name="confirmPassword"
+          autocomplete="new-password"
+          @keyup.enter.native="handleLogin"
+        />
+      </el-form-item>
+
       <el-button
         :loading="loading"
         type="primary"
         style="width: 100%; margin-bottom: 30px"
         @click.native.prevent="handleLogin"
       >
-        {{ $t('login.logIn') }}
+        {{ isSetup ? $t('login.setupAndLogin') : $t('login.logIn') }}
       </el-button>
 
-      <div style="position: relative">
-        <div class="tips">
-          <span>{{ $t('login.username') }} : admin</span>
-          <span>{{ $t('login.password') }} : {{ $t('login.any') }}</span>
-        </div>
-        <div class="tips">
-          <span style="margin-right: 18px">{{ $t('login.username') }} : editor</span>
-          <span>{{ $t('login.password') }} : {{ $t('login.any') }}</span>
-        </div>
-
-        <el-button class="thirdparty-button" type="primary" @click="showDialog = true">
-          {{ $t('login.thirdparty') }}
-        </el-button>
+      <div class="local-auth-tip">
+        {{ $t('login.localOnlyTip') }}
       </div>
     </el-form>
-
-    <el-dialog :title="$t('login.thirdparty')" :visible.sync="showDialog">
-      {{ $t('login.thirdpartyTips') }}
-      <br />
-      <br />
-      <br />
-      <social-sign />
-    </el-dialog>
   </div>
 </template>
 
 <script>
-import { validUsername } from '@/utils/validate'
 import LangSelect from '@/components/LangSelect'
-import SocialSign from './components/SocialSignin'
+import { hasLocalUser, getLocalUsername, setupLocalUser } from '@/utils/localAuth'
 
 export default {
   name: 'Login',
-  components: { LangSelect, SocialSign },
+  components: { LangSelect },
   data() {
-    const validateUsername = (rule, value, callback) => {
-      if (!validUsername(value)) {
-        callback(new Error('Please enter the correct user name'))
-      } else {
-        callback()
-      }
-    }
     const validatePassword = (rule, value, callback) => {
       if (value.length < 6) {
         callback(new Error('The password can not be less than 6 digits'))
@@ -114,17 +105,18 @@ export default {
     }
     return {
       loginForm: {
-        username: 'admin',
-        password: '111111'
+        username: hasLocalUser() ? getLocalUsername() : 'admin',
+        password: '',
+        confirmPassword: ''
       },
       loginRules: {
-        username: [{ required: true, trigger: 'blur', validator: validateUsername }],
+        username: [{ required: true, trigger: 'blur', message: '请输入用户名' }],
         password: [{ required: true, trigger: 'blur', validator: validatePassword }]
       },
+      isSetup: false,
       passwordType: 'password',
       capsTooltip: false,
       loading: false,
-      showDialog: false,
       redirect: undefined,
       otherQuery: {}
     }
@@ -143,6 +135,7 @@ export default {
   },
   created() {
     // window.addEventListener('storage', this.afterQRScan)
+    this.isSetup = !hasLocalUser()
   },
   mounted() {
     if (this.loginForm.username === '') {
@@ -172,15 +165,28 @@ export default {
     handleLogin() {
       this.$refs.loginForm.validate(valid => {
         if (valid) {
+          if (this.isSetup && this.loginForm.password !== this.loginForm.confirmPassword) {
+            this.$message.error(this.$t('login.passwordMismatch'))
+            return false
+          }
           this.loading = true
-          this.$store
-            .dispatch('user/login', this.loginForm)
+          const prepare = this.isSetup
+            ? setupLocalUser(this.loginForm.username, this.loginForm.password)
+            : Promise.resolve()
+          prepare
+            .then(() =>
+              this.$store.dispatch('user/login', {
+                username: this.loginForm.username,
+                password: this.loginForm.password
+              })
+            )
             .then(() => {
               this.$router.push({ path: this.redirect || '/', query: this.otherQuery })
               this.loading = false
             })
-            .catch(() => {
+            .catch(err => {
               this.loading = false
+              this.$message.error((err && err.message) || String(err))
             })
         } else {
           console.log('error submit!!')
@@ -295,6 +301,19 @@ $light_gray: #eee;
         margin-right: 16px;
       }
     }
+  }
+
+  .setup-tip,
+  .local-auth-tip {
+    font-size: 13px;
+    line-height: 1.6;
+    color: #b7c0cd;
+    margin: 0 0 18px;
+    text-align: center;
+  }
+
+  .local-auth-tip {
+    margin-top: 8px;
   }
 
   .svg-container {

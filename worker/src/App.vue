@@ -30,6 +30,14 @@
             </span>
           </span>
         </p>
+        <p>
+          <span class="item">
+            <span>
+              <b>Fingerprint Hash:</b>
+              {{ visitorId }}
+            </span>
+          </span>
+        </p>
       </div>
       <div v-if="!apiLinkIsValid" class="api-link-warning">
         <h2>API链接未设置</h2>
@@ -51,6 +59,7 @@
 import { onMounted, ref, computed } from 'vue'
 import { chromeSend, getGlobalData } from '@/utils/native.js'
 import random from 'random'
+import { Thumbmark } from '@thumbmarkjs/thumbmarkjs'
 
 const geo = ref({
   ip: '',
@@ -65,6 +74,7 @@ const geo = ref({
 const networkErr = ref(false)
 let apiLink = ref('')
 const showLimitError = ref(false)
+const visitorId = ref('')
 
 const apiLinkIsValid = computed(() => apiLink.value !== '')
 
@@ -118,6 +128,16 @@ onMounted(async () => {
   await chromeSend('setIpGeo', ipGeo).catch((err: Error) => {
     console.warn(err)
   })
+
+  try {
+    // Open-source (MIT) local fingerprint. Logging/beacon are disabled so no
+    // request is ever sent to a third-party server.
+    const tm = new Thumbmark({ logging: false, collect_beacon: false })
+    const result = await tm.get()
+    visitorId.value = result.thumbmark || ''
+  } catch (e) {
+    console.warn('fingerprint failed', e)
+  }
 })
 
 const getZone = (offset: number) => {
@@ -128,7 +148,6 @@ const getZone = (offset: number) => {
   const paddedMinutes = minutes < 10 ? '0' + minutes : minutes.toString()
   return `UTC${sign}${hours}:${paddedMinutes}`
 }
-
 </script>
 
 <style lang="scss">
@@ -203,6 +222,5 @@ const getZone = (offset: number) => {
       }
     }
   }
-
 }
 </style>

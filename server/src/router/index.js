@@ -53,11 +53,6 @@ export const constantRoutes = [
     hidden: true
   },
   {
-    path: '/auth-redirect',
-    component: require('@/views/login/auth-redirect').default,
-    hidden: true
-  },
-  {
     path: '/404',
     component: require('@/views/error-page/404').default,
     hidden: true
@@ -98,6 +93,20 @@ export const constantRoutes = [
         component: require('@/views/browser/group').default,
         name: 'Group',
         meta: { title: 'group', icon: 'tab', affix: true }
+      }
+    ]
+  },
+  {
+    path: '/backup',
+    component: Layout,
+    redirect: '/backup/index',
+    meta: { title: 'backup', icon: 'documentation' },
+    children: [
+      {
+        path: 'index',
+        component: require('@/views/backup/index').default,
+        name: 'Backup',
+        meta: { title: 'backup', icon: 'documentation', affix: true }
       }
     ]
   }

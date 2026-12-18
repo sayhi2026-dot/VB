@@ -4,6 +4,7 @@ export default {
     browser: 'Browser',
     browser_list: 'List',
     group: 'Group',
+    backup: 'Backup & Restore',
     guide: 'Guide',
     permission: 'Permission',
     rolePermission: 'Role Permission',
@@ -28,7 +29,14 @@ export default {
     size: 'Global Size'
   },
   login: {
-    title: 'Login Form',
+    title: 'Local Login',
+    setupTitle: 'Set up local account',
+    setupTip:
+      'First run: choose a local administrator username and password. Credentials stay in this browser only.',
+    confirmPassword: 'Confirm password',
+    setupAndLogin: 'Set up & login',
+    passwordMismatch: 'Passwords do not match',
+    localOnlyTip: 'Local login: no connection to any author server or third-party service.',
     logIn: 'Login',
     username: 'Username',
     password: 'Password',
