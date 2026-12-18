@@ -129,7 +129,7 @@
           </div>
         </template>
 
-        <el-divider />
+        <div style="border-top: 1px solid #ebeef5; margin: 16px 0" />
         <el-form-item label="自动备份">
           <el-switch v-model="config.autoBackup" />
           <span class="inline-label">每</span>
