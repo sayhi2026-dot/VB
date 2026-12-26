@@ -27,7 +27,8 @@ export default {
     profile: 'Profile',
     theme: 'Theme',
     size: 'Global Size',
-    refresh: 'Refresh'
+    refresh: 'Refresh',
+    checkUpdate: 'Check updates'
   },
   login: {
     title: 'Local Login',
@@ -67,6 +68,7 @@ export default {
     launch: 'Launch',
     launching: 'Launching',
     launched: 'Launched',
+    close: 'Close',
     edit: 'Edit',
     delete: 'Delete',
     basic: 'Basic',

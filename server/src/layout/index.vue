@@ -29,12 +29,12 @@
         </div>
 
         <div class="vb-tools">
-          <button class="vb-tool-btn" title="主题" @click="isDark = !isDark">
+          <button class="vb-tool-btn" :title="isDark ? '浅色主题' : '深色主题'" @click="toggleTheme">
             <i :class="isDark ? 'el-icon-sunny' : 'el-icon-moon'" />
           </button>
           <lang-select class="vb-lang" />
-          <button class="vb-tool-btn vb-tool-text" @click="refreshPage">
-            <i class="el-icon-refresh" /> {{ $t('navbar.refresh') }}
+          <button class="vb-tool-btn vb-tool-text" @click="openReleases">
+            <i class="el-icon-refresh" /> {{ $t('navbar.checkUpdate') }}
           </button>
           <el-dropdown trigger="click" class="vb-user" @command="handleCommand">
             <span class="vb-user-inner">
@@ -95,6 +95,15 @@ export default {
   },
   created() {
     this.username = getLocalUsername()
+    try {
+      this.isDark = localStorage.getItem('vb_theme') === 'dark'
+    } catch (e) {
+      this.isDark = false
+    }
+    this.applyTheme()
+  },
+  beforeDestroy() {
+    document.body.classList.remove('vb-dark-body')
   },
   methods: {
     isActive(path) {
@@ -102,8 +111,20 @@ export default {
         ? this.$route.path === '/index' || this.$route.path === '/'
         : this.$route.path.startsWith(path)
     },
-    refreshPage() {
-      window.location.reload()
+    toggleTheme() {
+      this.isDark = !this.isDark
+      try {
+        localStorage.setItem('vb_theme', this.isDark ? 'dark' : 'light')
+      } catch (e) {
+        // ignore
+      }
+      this.applyTheme()
+    },
+    applyTheme() {
+      document.body.classList.toggle('vb-dark-body', this.isDark)
+    },
+    openReleases() {
+      window.open('https://github.com/sayhi2026-dot/VB/releases/latest', '_blank', 'noopener')
     },
     handleCommand(cmd) {
       if (cmd === 'logout') {

@@ -31,7 +31,8 @@ export default {
     profile: '个人中心',
     theme: '换肤',
     size: '布局大小',
-    refresh: '刷新'
+    refresh: '刷新',
+    checkUpdate: '检查更新'
   },
   login: {
     title: '本地登录',
@@ -70,6 +71,7 @@ export default {
     launch: '启动',
     launching: '启动中',
     launched: '已启动',
+    close: '关闭',
     edit: '编辑',
     delete: '删除',
     basic: '基础设置',

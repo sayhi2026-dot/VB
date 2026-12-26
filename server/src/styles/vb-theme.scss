@@ -329,3 +329,128 @@ body {
     }
   }
 }
+
+/* Dark theme */
+body.vb-dark-body {
+  background: #0f1115;
+  color: #e5e7eb;
+}
+.vb-shell.vb-dark {
+  .vb-topbar {
+    border-bottom-color: #262b36;
+  }
+  .vb-crumb,
+  .vb-tool-btn,
+  .vb-user .vb-user-inner,
+  .vb-username {
+    color: #cbd5e1 !important;
+  }
+  .el-table,
+  .el-table__expanded-cell,
+  .el-table tr,
+  .el-table td.el-table__cell {
+    background: #171a21 !important;
+    color: #e5e7eb !important;
+  }
+  .el-table th.el-table__cell,
+  .el-table th.el-table__cell > .cell {
+    background: #20242e !important;
+    color: #cbd5e1 !important;
+  }
+  .el-table--border,
+  .el-table--group,
+  .el-table td.el-table__cell,
+  .el-table th.el-table__cell {
+    border-color: #2a3140 !important;
+  }
+  .el-table::before,
+  .el-table__fixed-right::before,
+  .el-table__fixed::before {
+    background-color: #2a3140 !important;
+  }
+  .el-table__body tr:hover > td.el-table__cell {
+    background: #232838 !important;
+  }
+  .el-table__empty-block,
+  .el-table__empty-text {
+    background: #171a21 !important;
+    color: #8a93a6 !important;
+  }
+  .el-card,
+  .el-dialog,
+  .el-drawer,
+  .el-message-box,
+  .el-popover,
+  .el-select-dropdown,
+  .el-dropdown-menu {
+    background: #171a21 !important;
+    border-color: #2a3140 !important;
+    color: #e5e7eb !important;
+  }
+  .el-drawer__header,
+  .el-dialog__title,
+  .el-form-item__label,
+  .el-dialog__body,
+  .el-card__header,
+  .el-card__body {
+    color: #e5e7eb !important;
+    border-bottom-color: #2a3140 !important;
+  }
+  .el-input__inner,
+  .el-textarea__inner,
+  .el-range-editor.el-input__inner {
+    background: #1f2430 !important;
+    border-color: #30384a !important;
+    color: #e5e7eb !important;
+  }
+  .el-input__inner::placeholder,
+  .el-textarea__inner::placeholder {
+    color: #7a8499 !important;
+  }
+  .el-input-group__append,
+  .el-input-group__prepend {
+    background: #20242e !important;
+    border-color: #30384a !important;
+    color: #cbd5e1 !important;
+  }
+  .form-wrap {
+    border-left-color: #6759f7;
+  }
+  .el-form-item__label {
+    color: #aeb7c8 !important;
+  }
+  .el-timeline-item__tail {
+    border-left-color: #2f3650 !important;
+  }
+  .el-timeline-item__timestamp,
+  .el-radio,
+  .el-checkbox,
+  .el-switch__label,
+  .el-form-item__content,
+  .el-radio__label {
+    color: #cbd5e1 !important;
+  }
+  .el-radio-button__inner {
+    background: #1f2430 !important;
+    border-color: #30384a !important;
+    color: #cbd5e1 !important;
+  }
+  .vb-page-footer {
+    color: #8a93a6;
+    .vb-footer-link {
+      color: #cbd5e1;
+    }
+  }
+}
+body.vb-dark-body .el-dropdown-menu__item,
+body.vb-dark-body .el-select-dropdown__item {
+  color: #e5e7eb !important;
+  &:hover,
+  &.hover {
+    background: #262c3a !important;
+  }
+}
+body.vb-dark-body .el-dropdown-menu__item--divided {
+  border-top-color: #2a3140 !important;
+}
+

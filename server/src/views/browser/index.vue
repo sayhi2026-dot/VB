@@ -131,24 +131,26 @@
         </template>
       </el-table-column>
 
-      <el-table-column :label="$t('browser.launch')" class-name="status-col" width="100">
+      <el-table-column :label="$t('browser.launch')" class-name="status-col" width="108">
         <template slot-scope="{ row }">
           <el-button
+            v-if="row.isRunning"
+            type="danger"
+            plain
+            icon="el-icon-switch-button"
+            :loading="row.runLoading"
+            @click="handleClose(row)"
+          >
+            {{ $t('browser.close') }}
+          </el-button>
+          <el-button
+            v-else
             type="primary"
             icon="el-icon-video-play"
             :loading="row.runLoading"
-            :disabled="row.isRunning"
             @click="handleLaunch(row)"
           >
-            {{
-              $t(
-                row.runLoading
-                  ? 'browser.launching'
-                  : row.isRunning
-                  ? 'browser.launched'
-                  : 'browser.launch'
-              )
-            }}
+            {{ $t(row.runLoading ? 'browser.launching' : 'browser.launch') }}
           </el-button>
         </template>
       </el-table-column>
@@ -187,7 +189,7 @@
     </el-table>
 
     <div class="vb-page-footer">
-      <span class="vb-footer-link">免责声明</span>
+      <span class="vb-footer-link" @click="showDisclaimer">免责声明</span>
       <span>共 {{ list.length }} 条</span>
     </div>
 
@@ -1528,12 +1530,36 @@ export default {
         })
         .catch(() => {})
     },
-    handleLaunch(row) {
+    async handleLaunch(row) {
       if (row.proxy && row.proxy.API) {
         this.GetAPIProxy(row)
       }
-      chromeSend('launchBrowser', row.id.toString())
       row.runLoading = true
+      try {
+        await chromeSend('launchBrowser', row.id.toString())
+      } catch (e) {
+        row.runLoading = false
+        this.$notify.error({ title: '启动失败', message: String((e && e.message) || e), duration: 6000 })
+      }
+    },
+    async handleClose(row) {
+      row.runLoading = true
+      try {
+        await chromeSend('closeBrowser', row.id.toString())
+      } catch (e) {
+        row.runLoading = false
+        this.$notify.error({ title: '关闭失败', message: String((e && e.message) || e), duration: 6000 })
+      }
+    },
+    showDisclaimer() {
+      const zh = this.$i18n && this.$i18n.locale === 'zh'
+      this.$alert(
+        zh
+          ? 'VB 为开源指纹浏览器控制台，使用开源 Chromium 内核，不连接任何作者服务器，也不包含原版闭源组件。<br><br>程序数据保存在 %LOCALAPPDATA%\\VB；首次启动只读扫描并导入原版 VirtualBrowser 数据，导入前会自动快照，不会修改原版目录。<br><br>请遵守目标网站的使用条款及当地法律法规，合理合规使用。'
+          : 'VB is an open-source fingerprint browser console using open-source Chromium. It does not contact any author server or include the original closed-source components.<br><br>App data is stored in %LOCALAPPDATA%\\VB. On first launch it reads the original VirtualBrowser data read-only and takes a snapshot before importing; the original directory is never modified.<br><br>Please comply with target site terms and applicable laws.',
+        zh ? '免责声明' : 'Disclaimer',
+        { dangerouslyUseHTMLString: true, confirmButtonText: zh ? '知道了' : 'OK' }
+      )
     },
     onReRandomComputerName() {
       this.form['device-name'].value = genRandomComputerName()

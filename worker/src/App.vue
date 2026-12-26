@@ -1,54 +1,53 @@
 <template>
-  <section class="container">
-    <header>
-      <img src="./assets/96.png" />
-      <h1>VB</h1>
+  <section class="start-page">
+    <header class="hero">
+      <span class="mark">V</span>
+      <div>
+        <h1>Virtual Browser</h1>
+        <p>环境启动页 · 出口网络与指纹信息</p>
+      </div>
     </header>
-    <main>
-      <div class="geo" v-show="geo.ip">
-        <h3>{{ geo.ip }}</h3>
-        <p>
-          <span class="item country">
-            <span>(For reference only)</span>
-            <span>
-              <img :src="geo.country_flag" />
-              {{ geo.country_name }}({{ geo.country_code2 }})
-            </span>
-            {{ geo.city ? '/' : '' }}
-            <span>{{ geo.city }}</span>
-          </span>
+
+    <main class="card">
+      <div v-if="geo.ip" class="geo">
+        <div class="ip-line">
+          <span class="flag" v-if="geo.country_flag"><img :src="geo.country_flag" /></span>
+          <h3>{{ geo.ip }}</h3>
+        </div>
+        <p class="location">
+          {{ geo.country_name }} ({{ geo.country_code2 }})
+          <template v-if="geo.city">/ {{ geo.city }}</template>
+          <span class="only-tip">仅供参考</span>
         </p>
-        <p>
-          <span class="item">
-            <span>
-              <b>Time Zone:</b>
-              {{ geo.time_zone.name }}
-            </span>
-            <span>
-              <b>Coordinates:</b>
-              {{ geo.longitude }}/{{ geo.latitude }}
-            </span>
-          </span>
-        </p>
-        <p>
-          <span class="item">
-            <span>
-              <b>Fingerprint Hash:</b>
-              {{ visitorId }}
-            </span>
-          </span>
-        </p>
+        <div class="grid">
+          <div class="cell">
+            <span class="k">Time Zone</span>
+            <span class="v">{{ geo.time_zone.name || '-' }}</span>
+          </div>
+          <div class="cell">
+            <span class="k">Coordinates</span>
+            <span class="v">{{ geo.longitude }}, {{ geo.latitude }}</span>
+          </div>
+        </div>
       </div>
-      <div v-if="!geo.ip && fetching" class="api-link-hint">
-        <p>正在查询当前出口 IP…</p>
+      <div v-else-if="fetching" class="hint">正在获取出口 IP 信息…</div>
+      <div v-if="showLimitError" class="hint warn">
+        IP 查询 API 返回受限/错误，可在控制台「IP查询API设置」中更换 API 链接。
       </div>
-      <div class="network-error" v-if="networkErr">
-        <h1>未连接到互联网</h1>
-        <p>请检查您的网络或代理设置</p>
+      <div v-if="networkErr" class="hint warn">
+        无法访问出口 IP 查询服务（不影响浏览器使用；可在控制台配置 IP 查询 API）。
       </div>
-      <div v-if="showLimitError" class="LimitError">
-        <h2>IP查询Key超出限制</h2>
-        <p>请检查您的API Key</p>
+
+      <div class="fp">
+        <span class="k">Fingerprint Hash</span>
+        <code v-if="visitorId">{{ visitorId }}</code>
+        <span v-else class="v">计算中…</span>
+      </div>
+
+      <div class="links">
+        <a href="https://www.google.com" target="_blank" rel="noreferrer">Google</a>
+        <a href="https://www.bing.com" target="_blank" rel="noreferrer">Bing</a>
+        <a href="https://duckduckgo.com" target="_blank" rel="noreferrer">DuckDuckGo</a>
       </div>
     </main>
   </section>
@@ -125,29 +124,48 @@ function normalizeIpResponse(res: any) {
   return res
 }
 
-onMounted(async () => {
-  const store = await getGlobalData()
-  const storedApiLink = store.apiLink
-  if (storedApiLink) {
-    apiLink.value = storedApiLink
+async function loadFingerprint() {
+  try {
+    // Open-source (MIT) local fingerprint. Logging/beacon are disabled so no
+    // request is ever sent to a third-party server.
+    const tm = new Thumbmark({ logging: false, collect_beacon: false })
+    const result = await tm.get()
+    visitorId.value = result.thumbmark || ''
+  } catch (e) {
+    console.warn('fingerprint failed', e)
+    visitorId.value = 'unavailable'
   }
-  if (!apiLink.value) {
-    apiLink.value = DEFAULT_API_LINK
-  }
-  let req = await fetch(apiLink.value).catch(err => {
+}
+
+async function loadIpGeo() {
+  let req: Response | null = null
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), 6000)
+  try {
+    req = await fetch(apiLink.value, { signal: ac.signal })
+  } catch (err) {
     console.log(err)
     networkErr.value = true
-  })
+  } finally {
+    clearTimeout(timer)
+  }
   if (!req) {
     fetching.value = false
     return
   }
 
-  const raw = await req.json()
+  let raw: any
+  try {
+    raw = await req.json()
+  } catch (e) {
+    showLimitError.value = true
+    fetching.value = false
+    return
+  }
   if (
     raw.code === -13 ||
-    (raw.msg && raw.msg.includes('limit')) ||
-    (raw.message && raw.message.includes('limit'))
+    (raw.msg && String(raw.msg).includes('limit')) ||
+    (raw.message && String(raw.message).includes('limit'))
   ) {
     showLimitError.value = true
     fetching.value = false
@@ -187,16 +205,19 @@ onMounted(async () => {
   await chromeSend('setIpGeo', ipGeo).catch((err: Error) => {
     console.warn(err)
   })
+}
 
+onMounted(async () => {
+  // Fingerprint does not depend on the external IP lookup.
+  loadFingerprint()
   try {
-    // Open-source (MIT) local fingerprint. Logging/beacon are disabled so no
-    // request is ever sent to a third-party server.
-    const tm = new Thumbmark({ logging: false, collect_beacon: false })
-    const result = await tm.get()
-    visitorId.value = result.thumbmark || ''
+    const store = await getGlobalData()
+    if (store && store.apiLink) apiLink.value = store.apiLink
   } catch (e) {
-    console.warn('fingerprint failed', e)
+    // ignore
   }
+  if (!apiLink.value) apiLink.value = DEFAULT_API_LINK
+  await loadIpGeo()
 })
 
 const getZone = (offset: number) => {
@@ -210,74 +231,168 @@ const getZone = (offset: number) => {
 </script>
 
 <style lang="scss">
-.container {
-  width: 1000px;
-  margin: auto;
+html,
+body {
+  margin: 0;
+  background: #f5f6fa;
+  color: #303133;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Microsoft YaHei',
+    'PingFang SC', sans-serif;
+}
+.start-page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 64px 20px 40px;
 
-  header {
+  .hero {
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 12px;
+    margin-bottom: 24px;
 
-    & > * {
-      margin: 10px 10px 15px;
+    .mark {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 22px;
+      font-weight: 800;
+      font-family: Arial, sans-serif;
+      background: linear-gradient(145deg, #60a5fa, #2563eb);
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.35);
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 600;
+      color: #1f2937;
+      line-height: 1.2;
+    }
+    p {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: #8a93a6;
     }
   }
 
-  main {
-    border: 1px solid #dcdfe6;
-    border-radius: 4px;
-    padding: 15px 30px 20px;
+  .card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    padding: 28px 30px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+  }
 
-    .geo {
-      text-align: center;
-
-      h3 {
-        font-size: 36px;
-        margin: 5px;
-      }
-      code {
-        padding: 0.2em 0.4em;
-        margin: 0;
-        font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono,
-          monospace;
-        font-size: 120%;
-        white-space: break-spaces;
-        background-color: rgba(175, 184, 193, 0.2);
-        border-radius: 6px;
-      }
-      .item {
-        border: 1px dashed rgba(128, 128, 128, 0.4);
-        border-radius: 6px;
-        line-height: 30px;
-        padding: 5px 10px;
-
-        span {
-          margin: 0 5px;
-        }
-
-        &.country {
-          color: #2c9100;
-          font-weight: bold;
-
-          img {
-            height: 31px;
-            vertical-align: top;
-          }
-        }
+  .geo {
+    text-align: center;
+    .ip-line {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+    .flag img {
+      height: 28px;
+      vertical-align: middle;
+      border-radius: 3px;
+    }
+    h3 {
+      font-size: 34px;
+      margin: 4px 0;
+      color: #1f2937;
+      letter-spacing: 0.5px;
+    }
+    .location {
+      margin: 0 0 18px;
+      color: #6759f7;
+      font-weight: 500;
+      font-size: 14px;
+      .only-tip {
+        margin-left: 8px;
+        color: #9ca3af;
+        font-weight: 400;
+        font-size: 12px;
       }
     }
-
-    .network-error {
-      max-width: 200px;
-      margin: auto;
-
-      h1 {
-        color: rgb(32, 33, 36);
-        font-weight: 500;
+    .grid {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .cell {
+      background: #f8fafc;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 10px 16px;
+      min-width: 210px;
+      text-align: left;
+      .k {
+        display: block;
+        font-size: 11px;
+        color: #8a93a6;
+        margin-bottom: 3px;
       }
-      p {
-        color: rgb(95, 99, 104);
+      .v {
+        font-size: 13px;
+        color: #303133;
+      }
+    }
+  }
+
+  .hint {
+    text-align: center;
+    color: #6b7280;
+    font-size: 13px;
+    padding: 12px 0;
+    &.warn {
+      color: #b45309;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin: 8px 0;
+    }
+  }
+
+  .fp {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px dashed #e5e7eb;
+    text-align: center;
+    .k {
+      display: block;
+      font-size: 11px;
+      color: #8a93a6;
+      margin-bottom: 6px;
+    }
+    code {
+      display: inline-block;
+      max-width: 100%;
+      word-break: break-all;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: #f3f4f6;
+      color: #4338ca;
+      font-size: 13px;
+    }
+  }
+
+  .links {
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+    margin-top: 22px;
+    a {
+      color: #6759f7;
+      text-decoration: none;
+      font-size: 13px;
+      &:hover {
+        text-decoration: underline;
       }
     }
   }

@@ -561,8 +561,12 @@ class Launcher extends EventEmitter {
   }
 
   async closeEnv(id) {
-    const entry = this.running.get(String(id))
+    const key = String(id)
+    const entry = this.running.get(key)
     if (!entry) return false
+    // Remove from the running map before returning so getRuningBrowser is
+    // consistent immediately (the child 'exit' event is asynchronous).
+    this.running.delete(key)
     try {
       if (entry.cdp) entry.cdp.close()
     } catch (e) {
@@ -573,6 +577,7 @@ class Launcher extends EventEmitter {
     } catch (e) {
       // ignore
     }
+    this.emitState()
     return true
   }
 
