@@ -396,6 +396,13 @@ class Launcher extends EventEmitter {
     ]
     if (cfg.userAgent) args.push(`--user-agent=${cfg.userAgent}`)
     if (process.env.VB_BROWSER_HEADLESS === '1') args.push('--headless=new', '--disable-gpu')
+    // A previous run leaves DevToolsActivePort behind with its old random port;
+    // remove it so this launch never connects to a stale (refused) endpoint.
+    try {
+      fs.rmSync(path.join(profileDir, 'DevToolsActivePort'), { force: true })
+    } catch (e) {
+      // ignore
+    }
 
     const child = spawn(this.chrome(), args, { stdio: ['ignore', 'ignore', 'pipe'] })
     const entry = { child, cdp: null, profileDir, env, cfg }
@@ -442,9 +449,34 @@ class Launcher extends EventEmitter {
       }
       if (!port) throw new Error('等待浏览器调试端口超时' + (stderrTail ? '：' + stderrTail.slice(-400) : ''))
 
-      const cdp = new CDP(port.wsUrl || `ws://127.0.0.1:${port.port}${port.wsPath}`)
+      const wsUrl = port.wsUrl || `ws://127.0.0.1:${port.port}${port.wsPath}`
+      let cdp = null
+      let lastErr = null
+      for (let attempt = 0; attempt < 25; attempt++) {
+        if (child.exitCode !== null) {
+          throw new Error(`浏览器进程提前退出：${stderrTail.slice(-400)}`)
+        }
+        const candidate = new CDP(wsUrl)
+        try {
+          await candidate.connect()
+          cdp = candidate
+          break
+        } catch (e) {
+          lastErr = e
+          try {
+            candidate.close()
+          } catch (e2) {
+            // ignore
+          }
+          await sleep(200)
+        }
+      }
+      if (!cdp) {
+        throw new Error(
+          `连接浏览器调试端口失败：${(lastErr && lastErr.message) || lastErr || 'unknown'}`
+        )
+      }
       entry.cdp = cdp
-      await cdp.connect()
       await this._configureBrowser(cdp, entry, env.startUrl || env.__startUrl)
       this.emitState()
       return { started: true }
