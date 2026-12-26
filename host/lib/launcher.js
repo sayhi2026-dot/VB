@@ -340,8 +340,14 @@ class Launcher extends EventEmitter {
     const profileDir = path.join(this.dataDir, 'ui-profile')
     fs.mkdirSync(profileDir, { recursive: true })
     prepareProfile(profileDir)
+    try {
+      fs.rmSync(path.join(profileDir, 'DevToolsActivePort'), { force: true })
+    } catch (e) {
+      // ignore
+    }
     const args = [
       ...this.baseArgs(profileDir),
+      '--remote-debugging-port=0',
       `--app=${url}`,
       '--window-size=1400,900',
       '--lang=zh-CN'
@@ -589,6 +595,39 @@ class Launcher extends EventEmitter {
       await cdp.send('Page.navigate', { url: startUrl }, sessionId).catch(err => {
         this.emit('log', `打开起始页失败：${err.message}`)
       })
+    }
+  }
+
+  async focusUi() {
+    // Restore and activate the existing control-panel Chrome app window via
+    // its DevTools endpoint instead of spawning a new browser window.
+    const profileDir = path.join(this.dataDir, 'ui-profile')
+    const portFile = path.join(profileDir, 'DevToolsActivePort')
+    if (!fs.existsSync(portFile)) return false
+    const lines = fs.readFileSync(portFile, 'utf8').trim().split(/\r?\n/)
+    if (!lines[0] || !lines[1]) return false
+    const cdp = new CDP(`ws://127.0.0.1:${lines[0]}${lines[1]}`)
+    try {
+      await cdp.connect()
+      const { targetInfos = [] } = await cdp.send('Target.getTargets')
+      const page = targetInfos.find(t => t.type === 'page')
+      if (!page) return false
+      const { windowId } = await cdp.send('Browser.getWindowForTarget', {
+        targetId: page.targetId
+      })
+      await cdp
+        .send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } })
+        .catch(() => {})
+      await cdp.send('Target.activateTarget', { targetId: page.targetId }).catch(() => {})
+      return true
+    } catch (e) {
+      return false
+    } finally {
+      try {
+        cdp.close()
+      } catch (e) {
+        // ignore
+      }
     }
   }
 

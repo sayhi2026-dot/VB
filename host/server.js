@@ -528,14 +528,20 @@ async function main() {
 
   serverRef = server
 
-  server.on('error', err => {
+  server.on('error', async err => {
     if (err && err.code === 'EADDRINUSE') {
-      // Already running: focus/reopen the existing control panel instead of
-      // failing with a message box.
+      // Already running: restore/focus the existing control panel instead of
+      // spawning a new browser window or failing with a message box.
       try {
         const existing = fs.readFileSync(path.join(dataDir, 'ui-url.txt'), 'utf8').trim()
         if (existing && !(args.noUi || process.env.VB_NO_UI === '1')) {
-          console.log(`[host] VB 已在运行，打开现有控制台：${existing}`)
+          const focused = await launcher.focusUi().catch(() => false)
+          if (focused) {
+            console.log('[host] VB 已在运行，已恢复现有控制台窗口')
+            setTimeout(() => process.exit(0), 200)
+            return
+          }
+          console.log(`[host] VB 已在运行，重新打开控制台：${existing}`)
           launcher.launchUi(existing)
           setTimeout(() => process.exit(0), 800)
           return

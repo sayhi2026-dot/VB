@@ -11,7 +11,7 @@
   !define HERE "."
 !endif
 !ifndef VERSION
-  !define VERSION "0.3.5"
+  !define VERSION "0.3.6"
 !endif
 
 !define APPNAME "Virtual Browser"
