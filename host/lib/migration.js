@@ -546,7 +546,14 @@ const PROFILE_SKIP_BASENAMES = new Set([
   'SingletonSocket',
   'lockfile',
   'DevToolsActivePort',
-  'LOCK'
+  'LOCK',
+  // Never carry over the original profile's UI prefs/theme/new-tab data.
+  'Preferences',
+  'Secure Preferences',
+  'Top Sites',
+  'Top Sites-journal',
+  'Shortcuts',
+  'Shortcuts-journal'
 ])
 const PROFILE_SKIP_DIRS = new Set([
   'Cache',

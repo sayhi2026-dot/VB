@@ -23,7 +23,7 @@
         <div class="vb-crumb">
           <i class="el-icon-s-fold vb-collapse" />
           <template v-for="(part, idx) in breadcrumb">
-            <span :key="'s' + idx" class="vb-crumb-sep">/</span>
+            <span v-if="idx > 0" :key="'s' + idx" class="vb-crumb-sep">/</span>
             <span :key="'t' + idx" class="vb-crumb-item">{{ part }}</span>
           </template>
         </div>

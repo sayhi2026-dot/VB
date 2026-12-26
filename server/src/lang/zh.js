@@ -2,7 +2,7 @@ export default {
   route: {
     dashboard: '首页',
     browser: '浏览器',
-    browser_list: '列表',
+    browser_list: '环境列表',
     group: '分组管理',
     backup: '备份与恢复',
     extensions: '插件',

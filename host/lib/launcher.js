@@ -39,11 +39,25 @@ function prepareProfile(profileDir) {
   try {
     const def = path.join(profileDir, 'Default')
     fs.mkdirSync(def, { recursive: true })
+    const marker = path.join(profileDir, '.vb-profile-clean-v2')
+    const firstClean = !fs.existsSync(marker)
     for (const f of ['Top Sites', 'Top Sites-journal', 'Shortcuts', 'Shortcuts-journal']) {
       try {
         fs.rmSync(path.join(def, f), { force: true })
       } catch (e) {
         // ignore
+      }
+    }
+    // One-time reset of a copied legacy profile: drops the author's theme /
+    // beach background / search-engine / shortcut prefs while keeping
+    // cookies, Login Data and Local Storage intact.
+    if (firstClean) {
+      for (const f of ['Preferences', 'Secure Preferences']) {
+        try {
+          fs.rmSync(path.join(def, f), { force: true })
+        } catch (e) {
+          // ignore
+        }
       }
     }
     const pf = path.join(def, 'Preferences')
@@ -67,6 +81,7 @@ function prepareProfile(profileDir) {
     // Clean blank new-tab page instead of Google shortcuts/search background.
     prefs.newtab_page_location_override = 'about:blank'
     fs.writeFileSync(pf, JSON.stringify(prefs))
+    fs.writeFileSync(marker, new Date().toISOString())
   } catch (e) {
     // non-fatal: browser still launches, just with default new-tab page
   }

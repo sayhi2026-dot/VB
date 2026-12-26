@@ -403,7 +403,7 @@ async function main() {
     }
     res.writeHead(200, {
       'content-type': type,
-      'cache-control': ext === '.html' ? 'no-store' : 'public, max-age=3600',
+      'cache-control': 'no-store',
       'x-content-type-options': 'nosniff'
     })
     res.end(data)
@@ -530,6 +530,19 @@ async function main() {
 
   server.on('error', err => {
     if (err && err.code === 'EADDRINUSE') {
+      // Already running: focus/reopen the existing control panel instead of
+      // failing with a message box.
+      try {
+        const existing = fs.readFileSync(path.join(dataDir, 'ui-url.txt'), 'utf8').trim()
+        if (existing && !(args.noUi || process.env.VB_NO_UI === '1')) {
+          console.log(`[host] VB 已在运行，打开现有控制台：${existing}`)
+          launcher.launchUi(existing)
+          setTimeout(() => process.exit(0), 800)
+          return
+        }
+      } catch (e) {
+        // ignore
+      }
       console.error(`端口 ${port} 已被占用。请关闭已运行的 VB 实例，或设置 VB_PORT 使用其他端口。`)
       process.exit(2)
     }
@@ -538,9 +551,14 @@ async function main() {
   })
 
   server.listen(port, '127.0.0.1', () => {
-    const uiUrl = `http://127.0.0.1:${port}/?vb_token=${encodeURIComponent(token)}`
+    const uiUrl = `http://localhost:${port}/?vb_token=${encodeURIComponent(token)}`
     console.log(`[host] VB 宿主已启动：${uiUrl}`)
     console.log(`[host] 数据目录：${dataDir}`)
+    try {
+      fs.writeFileSync(path.join(dataDir, 'ui-url.txt'), uiUrl)
+    } catch (e) {
+      // ignore
+    }
     if (args.noUi || process.env.VB_NO_UI === '1') {
       // Headless / test mode: caller drives the HTTP API directly.
       console.log('[host] VB_NO_UI / --no-ui，未自动打开控制台窗口')
