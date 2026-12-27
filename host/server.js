@@ -535,7 +535,9 @@ async function main() {
       try {
         const existing = fs.readFileSync(path.join(dataDir, 'ui-url.txt'), 'utf8').trim()
         if (existing && !(args.noUi || process.env.VB_NO_UI === '1')) {
-          const focused = await launcher.focusUi().catch(() => false)
+          const focused = launcher.usesElectronUi()
+            ? false
+            : await launcher.focusUi().catch(() => false)
           if (focused) {
             console.log('[host] VB 已在运行，已恢复现有控制台窗口')
             setTimeout(() => process.exit(0), 200)

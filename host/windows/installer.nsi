@@ -11,10 +11,12 @@
   !define HERE "."
 !endif
 !ifndef VERSION
-  !define VERSION "0.3.6"
+  !define VERSION "0.3.7"
 !endif
 
 !define APPNAME "Virtual Browser"
+!define MUI_ICON "${SRC}\ui\server\favicon.ico"
+!define MUI_UNICON "${SRC}\ui\server\favicon.ico"
 Name "${APPNAME}"
 Caption "${APPNAME} 安装"
 OutFile "${OUT}"

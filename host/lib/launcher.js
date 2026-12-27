@@ -87,6 +87,23 @@ function prepareProfile(profileDir) {
   }
 }
 
+function findElectron(appRoot) {
+  const runtime = path.join(appRoot, 'runtime', 'electron')
+  const c = []
+  if (process.env.VB_ELECTRON) c.push(process.env.VB_ELECTRON)
+  if (process.platform === 'win32') c.push(path.join(runtime, 'electron.exe'))
+  else if (process.platform === 'darwin') c.push(path.join(runtime, 'Electron.app', 'Contents', 'MacOS', 'Electron'))
+  else c.push(path.join(runtime, 'electron'))
+  for (const f of c) {
+    try {
+      if (fs.existsSync(f) && fs.statSync(f).isFile()) return f
+    } catch (e) {
+      // ignore
+    }
+  }
+  return null
+}
+
 function findChrome(appRoot) {
   const candidates = []
   if (process.env.VB_CHROME) candidates.push(process.env.VB_CHROME)
@@ -336,7 +353,40 @@ class Launcher extends EventEmitter {
     this.emit('state', { running: this.runningIds() })
   }
 
+  usesElectronUi() {
+    try {
+      return !!findElectron(this.appRoot)
+    } catch (e) {
+      return false
+    }
+  }
+
   launchUi(url) {
+    if (process.env.VB_NO_UI === '1') return null
+    const electronExe = findElectron(this.appRoot)
+    if (electronExe) {
+      // Real desktop window (own taskbar icon/identity), like the original
+      // Virtual Browser Electron console; environment browsers stay separate.
+      const mainJs = path.join(this.appRoot, 'electron', 'main.js')
+      const child = spawn(
+        electronExe,
+        [mainJs, `--vb-url=${url}`],
+        {
+          stdio: ['ignore', 'ignore', 'pipe'],
+          env: {
+            ...process.env,
+            VB_UI_URL: url,
+            VB_UI_DATA_DIR: path.join(this.dataDir, 'ui-window')
+          }
+        }
+      )
+      this.uiChild = child
+      child.on('exit', () => {
+        this.uiChild = null
+      })
+      child.on('error', err => this.emit('ui-error', err))
+      return child
+    }
     const profileDir = path.join(this.dataDir, 'ui-profile')
     fs.mkdirSync(profileDir, { recursive: true })
     prepareProfile(profileDir)
@@ -672,4 +722,4 @@ class Launcher extends EventEmitter {
   }
 }
 
-module.exports = { Launcher, buildConfig, findChrome, fingerprintScript, resolveScreen, resolveTimezone, proxyArgsFor, prepareProfile }
+module.exports = { Launcher, buildConfig, findChrome, findElectron, fingerprintScript, resolveScreen, resolveTimezone, proxyArgsFor, prepareProfile }
