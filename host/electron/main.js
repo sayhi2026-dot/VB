@@ -7,11 +7,6 @@ const fs = require('fs')
 
 const argUrl = process.argv.find(a => a.startsWith('--vb-url='))
 const url = process.env.VB_UI_URL || (argUrl ? argUrl.slice('--vb-url='.length) : '')
-try {
-  app.setAppUserModelId('VB.DesktopConsole')
-} catch (e) {
-  // ignore
-}
 if (process.env.VB_UI_DATA_DIR) {
   try {
     app.setPath('userData', process.env.VB_UI_DATA_DIR)
@@ -227,7 +222,6 @@ app.on('before-quit', () => {
 
 app.whenReady().then(() => {
   closeAction = loadCloseAction()
-  ensureTray()
   createWindow()
 })
 app.on('window-all-closed', () => {

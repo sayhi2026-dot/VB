@@ -330,7 +330,7 @@ class Launcher extends EventEmitter {
       '--no-default-browser-check',
       '--disable-background-mode',
       '--disable-session-crashed-bubble',
-      '--disable-features=Translate,MediaRouter,OptimizationHints',
+      '--disable-features=Translate,MediaRouter,OptimizationHints,TabSearch,TabSearchComboButton',
       // For Chrome for Testing: skips the "Chrome for Testing is only for
       // automated testing" infobar and the unsupported-command-line-flag
       // infobar. navigator.webdriver is cleared by our injected script.
