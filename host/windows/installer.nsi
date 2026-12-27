@@ -11,7 +11,7 @@
   !define HERE "."
 !endif
 !ifndef VERSION
-  !define VERSION "0.3.7"
+  !define VERSION "0.3.8"
 !endif
 
 !define APPNAME "Virtual Browser"
@@ -44,7 +44,8 @@ Section "Virtual Browser" SecMain
   File /oname=$PLUGINSDIR\stop-vb.ps1 "${HERE}\stop-vb.ps1"
   DetailPrint "正在关闭正在运行的 VB..."
   nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-vb.ps1" "$INSTDIR"'
-  Sleep 500
+  Sleep 800
+  Delete "$LOCALAPPDATA\VB\ui-url.txt"
 
   SetOutPath "$INSTDIR"
   File /r "${SRC}\*.*"

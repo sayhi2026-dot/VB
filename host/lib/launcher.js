@@ -381,8 +381,9 @@ class Launcher extends EventEmitter {
         }
       )
       this.uiChild = child
-      child.on('exit', () => {
+      child.on('exit', code => {
         this.uiChild = null
+        this.emit('ui-exit', { code })
       })
       child.on('error', err => this.emit('ui-error', err))
       return child

@@ -1,7 +1,7 @@
 // VB desktop console window (Electron). Keeps the control panel as a real
 // desktop app with its own taskbar identity, like the original Virtual Browser
 // Electron shell — separate from the Chromium environment windows.
-const { app, BrowserWindow, shell } = require('electron')
+const { app, BrowserWindow, shell, dialog, Tray, Menu, nativeImage } = require('electron')
 const path = require('path')
 const fs = require('fs')
 
@@ -28,13 +28,129 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0)
 }
 
+const iconPath = path.join(__dirname, 'icon.ico')
 let win = null
+let tray = null
+let quitting = false
+// 'minimize' = close button minimizes to tray; 'exit' = close button quits
+// the whole app (host + environment browsers); null = ask on every close.
+let closeAction = null
+
+function prefFile() {
+  try {
+    return path.join(app.getPath('userData'), 'close-action.json')
+  } catch (e) {
+    return null
+  }
+}
+
+function loadCloseAction() {
+  try {
+    const f = prefFile()
+    if (!f || !fs.existsSync(f)) return null
+    const data = JSON.parse(fs.readFileSync(f, 'utf8'))
+    if (data && (data.closeAction === 'minimize' || data.closeAction === 'exit')) {
+      return data.closeAction
+    }
+  } catch (e) {
+    // ignore
+  }
+  return null
+}
+
+function saveCloseAction(action) {
+  closeAction = action
+  try {
+    const f = prefFile()
+    if (f) fs.writeFileSync(f, JSON.stringify({ closeAction: action }))
+  } catch (e) {
+    // ignore
+  }
+  refreshTrayMenu()
+}
+
+function showWindow() {
+  if (!win || win.isDestroyed()) return
+  if (win.isMinimized()) win.restore()
+  if (!win.isVisible()) win.show()
+  win.focus()
+}
+
+function hideToTray() {
+  if (!win || win.isDestroyed()) return
+  win.hide()
+  ensureTray()
+}
+
+function refreshTrayMenu() {
+  if (!tray) return
+  const menu = Menu.buildFromTemplate([
+    { label: '打开控制台', click: showWindow },
+    { type: 'separator' },
+    {
+      label: '点击关闭按钮时',
+      submenu: [
+        {
+          label: '最小化到托盘（保持运行）',
+          type: 'radio',
+          checked: closeAction === 'minimize',
+          click: () => saveCloseAction('minimize')
+        },
+        {
+          label: '完全退出（不残留后台）',
+          type: 'radio',
+          checked: closeAction === 'exit',
+          click: () => saveCloseAction('exit')
+        }
+      ]
+    },
+    { type: 'separator' },
+    {
+      label: '完全退出 Virtual Browser',
+      click: () => {
+        quitting = true
+        app.quit()
+      }
+    }
+  ])
+  tray.setContextMenu(menu)
+}
+
+function ensureTray() {
+  if (tray) return
+  let img = nativeImage.createFromPath(iconPath)
+  if (img.isEmpty()) img = nativeImage.createEmpty()
+  tray = new Tray(img)
+  tray.setToolTip('Virtual Browser (VB)')
+  tray.on('click', showWindow)
+  tray.on('double-click', showWindow)
+  refreshTrayMenu()
+}
+
+function askCloseAction() {
+  return dialog
+    .showMessageBox(win, {
+      type: 'question',
+      title: '关闭 Virtual Browser',
+      message: '点击关闭按钮时要怎么处理控制台？',
+      detail:
+        '最小化到托盘：窗口隐藏但继续运行，环境浏览器不受影响，可从托盘图标重新打开。\n完全退出：同时退出宿主与所有环境浏览器，不残留后台进程。\n\n可勾选“记住我的选择”，以后也可在托盘菜单里修改。',
+      buttons: ['最小化到托盘', '完全退出', '取消'],
+      defaultId: 0,
+      cancelId: 2,
+      checkboxLabel: '记住我的选择（之后可在托盘菜单修改）',
+      checkboxChecked: false,
+      noLink: true
+    })
+    .then(result => ({ response: result.response, remember: !!result.checkboxChecked }))
+    .catch(() => ({ response: 2, remember: false }))
+}
+
 function createWindow() {
   if (!url) {
     app.quit()
     return
   }
-  const iconPath = path.join(__dirname, 'icon.ico')
   win = new BrowserWindow({
     width: 1400,
     height: 900,
@@ -72,20 +188,48 @@ function createWindow() {
       // ignore
     }
   })
+  win.on('close', event => {
+    if (quitting) return
+    if (closeAction === 'exit') {
+      quitting = true
+      app.quit()
+      return
+    }
+    if (closeAction === 'minimize') {
+      event.preventDefault()
+      hideToTray()
+      return
+    }
+    // Ask once (or every time until "remember" is checked).
+    event.preventDefault()
+    askCloseAction().then(({ response, remember }) => {
+      if (response === 2 || !win || win.isDestroyed()) return
+      const action = response === 0 ? 'minimize' : 'exit'
+      if (remember) saveCloseAction(action)
+      if (action === 'minimize') {
+        hideToTray()
+      } else {
+        quitting = true
+        app.quit()
+      }
+    })
+  })
   win.on('closed', () => {
     win = null
   })
 }
 
-app.on('second-instance', () => {
-  if (!win || win.isDestroyed()) {
-    createWindow()
-    return
-  }
-  if (win.isMinimized()) win.restore()
-  if (!win.isVisible()) win.show()
-  win.focus()
+app.on('second-instance', showWindow)
+
+app.on('before-quit', () => {
+  quitting = true
 })
 
-app.whenReady().then(createWindow)
-app.on('window-all-closed', () => app.quit())
+app.whenReady().then(() => {
+  closeAction = loadCloseAction()
+  ensureTray()
+  createWindow()
+})
+app.on('window-all-closed', () => {
+  if (quitting) app.quit()
+})
