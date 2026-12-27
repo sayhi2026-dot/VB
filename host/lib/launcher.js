@@ -110,6 +110,8 @@ function findChrome(appRoot) {
   const runtime = path.join(appRoot, 'runtime')
   if (process.platform === 'win32') {
     candidates.push(
+      path.join(runtime, 'chrome-win64', 'vb-browser.exe'),
+      path.join(runtime, 'chrome-win', 'vb-browser.exe'),
       path.join(runtime, 'chrome-win', 'chrome.exe'),
       path.join(runtime, 'chrome-win64', 'chrome.exe'),
       path.join(process.env.PROGRAMFILES || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),

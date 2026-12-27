@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     env:
       npm_config_replace_registry_host: always
-      VB_VERSION: '0.3.9'
+      VB_VERSION: '0.4.0'
     steps:
       - uses: actions/checkout@v4
 
@@ -65,6 +65,12 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile "chrome-win64.zip"
           Expand-Archive chrome-win64.zip -DestinationPath chrome-cft -Force
           Copy-Item chrome-cft\chrome-win64 dist\VB\runtime\chrome-win64 -Recurse -Force
+          # Environment browser copy with VB icon (Chrome for Testing's own
+          # magnifier icon must not appear on the taskbar).
+          Copy-Item dist\VB\runtime\chrome-win64\chrome.exe dist\VB\runtime\chrome-win64\vb-browser.exe -Force
+          Invoke-WebRequest -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile "rcedit-x64.exe"
+          & .\rcedit-x64.exe "dist\VB\runtime\chrome-win64\vb-browser.exe" --set-icon "dist\VB\electron\icon.ico"
+          if ($LASTEXITCODE -ne 0) { throw "rcedit failed to set VB browser icon" }
           # Electron desktop shell for the control panel window (own taskbar
           # identity/icon, independent from environment Chromium windows).
           Invoke-WebRequest -Uri "https://github.com/electron/electron/releases/download/v33.2.0/electron-v33.2.0-win32-x64.zip" -OutFile "electron-win64.zip"
