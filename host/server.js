@@ -16,9 +16,15 @@ const {
   acknowledgeBootstrap
 } = require('./lib/migration')
 const { Launcher } = require('./lib/launcher')
+const {
+  listExtensions,
+  installExtension,
+  updateExtension,
+  removeExtension
+} = require('./lib/extensions')
 
 const APP_ROOT = __dirname
-const HOST_VERSION = '0.2.0'
+const HOST_VERSION = '0.6.0'
 
 function parseArgs(argv) {
   const out = {}
@@ -375,6 +381,26 @@ async function main() {
         const ok = await checkProxy(params[0])
         return ok
       }
+      case 'listExtensions': {
+        return { data: listExtensions(dataDir) }
+      }
+      case 'installExtension': {
+        return { data: installExtension(dataDir, params[0], params[1]) }
+      }
+      case 'updateExtension': {
+        return { data: updateExtension(dataDir, params[0], params[1]) }
+      }
+      case 'removeExtension': {
+        return { data: removeExtension(dataDir, params[0]) }
+      }
+      case 'getApiKey': {
+        return { data: getOrCreateApiKey() }
+      }
+      case 'rotateApiKey': {
+        const key = 'vb_' + crypto.randomBytes(20).toString('hex')
+        fs.writeFileSync(apiKeyFile(), key)
+        return { data: key }
+      }
       case 'setIpGeo': {
         const geo = params[0]
         if (geo && typeof geo === 'object' && !Array.isArray(geo)) {
@@ -446,6 +472,85 @@ async function main() {
     res.end(data)
   }
 
+  function apiKeyFile() {
+    return path.join(dataDir, 'api-key.txt')
+  }
+  function getOrCreateApiKey() {
+    try {
+      const f = apiKeyFile()
+      if (fs.existsSync(f)) {
+        const k = fs.readFileSync(f, 'utf8').trim()
+        if (k) return k
+      }
+    } catch (e) {
+      // ignore
+    }
+    const key = 'vb_' + crypto.randomBytes(20).toString('hex')
+    try {
+      fs.writeFileSync(apiKeyFile(), key)
+    } catch (e) {
+      // ignore
+    }
+    return key
+  }
+  function handleApiV1(req, res, url, pathname) {
+    const send = (status, obj) => {
+      const body = JSON.stringify(obj)
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      res.end(body)
+    }
+    const key = getOrCreateApiKey()
+    const provided = req.headers['x-api-key'] || url.searchParams.get('api_key') || ''
+    if (provided !== key) {
+      send(401, { ok: false, error: 'invalid api key' })
+      return
+    }
+    if (pathname === '/api/v1/ping') {
+      send(200, { ok: true, data: { app: 'vb-host', time: new Date().toISOString() } })
+      return
+    }
+    if (pathname === '/api/v1/environments' && req.method === 'GET') {
+      send(200, { ok: true, data: store.browserList })
+      return
+    }
+    if (pathname === '/api/v1/running' && req.method === 'GET') {
+      send(200, { ok: true, data: launcher.runningIds() })
+      return
+    }
+    const m = pathname.match(/^\/api\/v1\/environments\/([^/]+)(?:\/(launch|close))?$/)
+    if (m) {
+      const id = decodeURIComponent(m[1])
+      const action = m[2]
+      const env = store.getBrowser(id)
+      if (!env) {
+        send(404, { ok: false, error: 'environment not found' })
+        return
+      }
+      if (!action && req.method === 'GET') {
+        send(200, { ok: true, data: env })
+        return
+      }
+      if (action === 'launch' && req.method === 'POST') {
+        if (launcher.runningIds().includes(String(env.id))) {
+          send(200, { ok: true, data: { alreadyRunning: true } })
+          return
+        }
+        const geo = (store.state.geoByEnv && store.state.geoByEnv[String(env.id)]) || null
+        launcher
+          .launchEnv({ ...env, startUrl: startUrlFor(env), __startUrl: startUrlFor(env) }, geo)
+          .catch(err => console.log('[host] API 启动环境失败：', err.message))
+        send(202, { ok: true, data: { launching: true, id: String(env.id) } })
+        return
+      }
+      if (action === 'close' && req.method === 'POST') {
+        const closed = launcher.closeEnv(env.id)
+        send(200, { ok: true, data: { closed: !!closed } })
+        return
+      }
+    }
+    send(404, { ok: false, error: 'not found' })
+  }
+
   const server = http.createServer(async (req, res) => {
     let url
     try {
@@ -466,6 +571,11 @@ async function main() {
 
     if (pathname === '/api/health') {
       sendJson(res, 200, { ok: true, app: 'vb-host', version: HOST_VERSION, dataDir })
+      return
+    }
+
+    if (pathname.startsWith('/api/v1/')) {
+      handleApiV1(req, res, url, pathname)
       return
     }
 

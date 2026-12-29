@@ -1,5 +1,83 @@
 <template>
-  <div class="app-container">
+  <div class="wb">
+    <aside class="wb-side">
+      <div class="wb-side-scroll">
+        <div class="wb-all" :class="{ active: !listQuery.group }" @click="selectGroup('')">
+          <i class="el-icon-files" /> 全部环境
+          <span class="wb-count">{{ allList.length }}</span>
+        </div>
+        <div class="wb-side-title">
+          环境分组
+          <i class="el-icon-plus" title="管理分组" @click="$router.push('/group')" />
+        </div>
+        <div
+          v-for="g in sideGroups"
+          :key="g.id"
+          class="wb-group"
+          :class="{ active: listQuery.group === g.name }"
+          @click="selectGroup(g.name)"
+        >
+          <span class="wb-dot" />
+          <span class="wb-gname">{{ g.name }}</span>
+          <span class="wb-count">{{ groupCount(g.name) }}</span>
+        </div>
+        <div class="wb-side-tip">点击分组筛选环境；支持到分组管理页维护</div>
+
+        <div class="wb-side-title">快捷模块 <span class="wb-custom">自定义</span></div>
+        <div class="wb-quick-card">
+          <div class="wb-quick-head">快捷操作台</div>
+          <div class="wb-quick-grid">
+            <button @click="openSyncDialog"><i class="el-icon-menu blue" />同步器</button>
+            <button @click="testAllProxies"><i class="el-icon-lightning green" />全测速</button>
+            <button @click="dialogVisible = true"><i class="el-icon-circle-plus-outline" />批创建</button>
+            <button @click="closeAllEnvs"><i class="el-icon-switch-button red" />全关闭</button>
+          </div>
+        </div>
+        <div class="wb-quick-card recent">
+          <div class="wb-quick-head"><i class="el-icon-time" /> 最近启动</div>
+          <div v-if="recentEnvs.length === 0" class="wb-empty-small">暂无启动记录</div>
+          <div
+            v-for="r in recentEnvs"
+            :key="r.id"
+            class="wb-recent-row"
+            @click="launchRecent(r)"
+          >
+            <span class="wb-dot" />
+            <span class="wb-gname">{{ r.name }}</span>
+            <span class="wb-count">启动</span>
+          </div>
+        </div>
+        <div class="wb-add-module" @click="$router.push('/group')">+ 添加 / 管理模块</div>
+      </div>
+      <div class="wb-side-bottom">
+        <div class="wb-sync-env">云同步环境 <b>0/{{ allList.length }}</b></div>
+        <div class="wb-kernel">Chromium <span class="wb-ready">已就绪</span></div>
+        <div class="wb-side-links">
+          <span @click="showDisclaimer">免责声明</span> | <span @click="onExport">高级导出</span>
+        </div>
+      </div>
+    </aside>
+
+    <section class="wb-main">
+      <div class="wb-stats">
+        <div class="wb-stat">
+          <div class="wb-stat-top"><span class="wb-green-dot" />正在运行 <button class="wb-mini-btn" @click="closeAllEnvs">全停</button></div>
+          <div class="wb-stat-val">{{ runningCount }} <span>个窗口</span></div>
+        </div>
+        <div class="wb-stat">
+          <div class="wb-stat-top"><i class="el-icon-lightning wb-green" />代理健康度 <button class="wb-mini-btn" :loading="testingProxies" @click="testAllProxies">测速</button></div>
+          <div class="wb-stat-val">{{ proxyHealth.pct }}% <span class="wb-health">{{ proxyHealth.text }}</span></div>
+        </div>
+        <div class="wb-stat">
+          <div class="wb-stat-top"><i class="el-icon-cloudy wb-blue" />云端加密同步 <span class="wb-stat-link" @click="$router.push('/backup')">备份与恢复</span></div>
+          <div class="wb-stat-val">{{ allList.length }} <span>个环境可备份</span></div>
+        </div>
+        <div class="wb-stat">
+          <div class="wb-stat-top"><i class="el-icon-star-on wb-gold" />常用收藏</div>
+          <div class="wb-stat-val">{{ favoriteCount }} <span>个高频环境</span></div>
+        </div>
+      </div>
+
     <div class="filter-container">
       <div>
         <el-button
@@ -58,7 +136,8 @@
           v-model="listQuery.title"
           :placeholder="'搜索名称/分组/备注'"
           style="width: 210px"
-          class="filter-item"
+          class="filter-item search-input"
+          clearable
           @keyup.enter.native="handleFilter"
         />
         <el-button v-waves class="filter-item" icon="el-icon-search" @click="handleFilter">
@@ -77,10 +156,62 @@
           {{ $t('browser.import.export') }}
         </el-button>
         <el-button class="filter-item vb-soft-btn" @click="showSettingsDialog">IP查询API设置</el-button>
+        <el-button-group class="view-toggle">
+          <el-button
+            size="mini"
+            :type="viewMode === 'list' ? 'primary' : ''"
+            icon="el-icon-s-unfold"
+            title="列表视图"
+            @click="viewMode = 'list'"
+          />
+          <el-button
+            size="mini"
+            :type="viewMode === 'grid' ? 'primary' : ''"
+            icon="el-icon-menu"
+            title="宫格视图"
+            @click="viewMode = 'grid'"
+          />
+        </el-button-group>
       </div>
     </div>
 
+    <div v-if="viewMode === 'grid'" class="env-grid">
+      <div v-for="row in list" :key="row.id" class="env-card">
+        <div class="env-card-top">
+          <span class="env-card-name">{{ row.name }}</span>
+          <span class="vb-group-tag">{{ row.group }}</span>
+        </div>
+        <div class="env-card-meta">
+          <span>ID {{ row.id }}</span>
+          <span v-if="row.proxy && row.proxy.mode === 2">{{ row.proxy.protocol }} {{ row.proxy.host }}:{{ row.proxy.port }}</span>
+          <span v-else-if="row.proxy && row.proxy.mode === 1">不使用代理</span>
+          <span v-else>系统代理</span>
+        </div>
+        <div class="env-card-actions">
+          <el-button
+            v-if="row.isRunning"
+            size="mini"
+            type="danger"
+            plain
+            :loading="row.runLoading"
+            @click="handleClose(row)"
+          >关闭</el-button>
+          <el-button
+            v-else
+            size="mini"
+            type="primary"
+            :loading="row.runLoading"
+            @click="handleLaunch(row)"
+          >启动</el-button>
+          <el-button size="mini" @click="handleUpdate(row)">编辑</el-button>
+          <el-button size="mini" type="danger" @click="handleDelete(row)">删除</el-button>
+        </div>
+      </div>
+      <div v-if="list.length === 0" class="env-grid-empty">当前筛选条件下没有环境</div>
+    </div>
+
     <el-table
+      v-if="viewMode === 'list'"
       :key="tableKey"
       v-loading="listLoading"
       :data="list"
@@ -771,6 +902,21 @@
         <el-button type="primary" @click="applyBatchSetGroup">保存</el-button>
       </span>
     </el-dialog>
+
+    <el-dialog title="同步器 · 宫格排列窗口" :visible.sync="syncDialogVisible" width="560px">
+      <div class="sync-tip">勾选要打开的环境，确认后自动启动并按宫格平铺窗口：</div>
+      <el-checkbox-group v-model="syncEnvIds">
+        <el-checkbox v-for="env in syncEnvList" :key="env.id" :label="String(env.id)" class="sync-env-item">
+          {{ env.name }} <span class="sync-env-group">{{ env.group }}</span>
+        </el-checkbox>
+      </el-checkbox-group>
+      <div v-if="syncEnvList.length === 0" class="sync-tip">暂无环境，请先创建环境</div>
+      <span slot="footer" class="dialog-footer">
+        <el-button @click="syncDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="gridLoading" @click="confirmSyncDialog">启动并排列</el-button>
+      </span>
+    </el-dialog>
+    </section>
   </div>
 </template>
 
@@ -914,6 +1060,14 @@ export default {
       favorites: {},
       proxyList: [],
       gridLoading: false,
+      allList: [],
+      viewMode: 'list',
+      recentList: [],
+      syncDialogVisible: false,
+      syncDialogLoading: false,
+      syncEnvList: [],
+      syncEnvIds: [],
+      testingProxies: false,
       listQuery: {
         page: 1,
         limit: 5,
@@ -1180,11 +1334,44 @@ export default {
       // ignore
     }
     this.checkApiLinkSet()
+    try {
+      const rec = JSON.parse(localStorage.getItem('vb_recent') || '[]')
+      if (Array.isArray(rec)) this.recentList = rec
+    } catch (e) {
+      this.recentList = []
+    }
     this.GroupList = await getGroupList()
     this.GroupList.unshift({
       id: 0,
       name: this.$t('group.default')
     })
+  },
+  computed: {
+    sideGroups() {
+      return (this.GroupList || []).filter(g => g && g.name)
+    },
+    runningCount() {
+      return (this.allList || []).filter(x => x.isRunning).length
+    },
+    favoriteCount() {
+      return Object.keys(this.favorites || {}).length
+    },
+    proxyHealth() {
+      const arr = this.proxyList || []
+      const tested = arr.filter(p => p.status === 'ok' || p.status === 'fail')
+      if (!arr.length || !tested.length) return { pct: 100, text: '全部连通正常' }
+      const ok = tested.filter(p => p.status === 'ok').length
+      return {
+        pct: Math.round((ok / tested.length) * 100),
+        text: ok === tested.length ? '全部连通正常' : `${tested.length - ok} 个不可用`
+      }
+    },
+    recentEnvs() {
+      return (this.recentList || [])
+        .map(r => (this.allList || []).find(x => String(x.id) === String(r.id)))
+        .filter(Boolean)
+        .slice(0, 5)
+    }
   },
   methods: {
     async getList() {
@@ -1195,7 +1382,35 @@ export default {
       this.proxyList = Array.isArray(this.GlobalData.proxies) ? this.GlobalData.proxies : []
       this.processUpdateData()
       await updateRuningState()
+      this.allList = this.list.slice()
       this.listLoading = false
+    },
+    selectGroup(name) {
+      this.listQuery.group = name || ''
+      this.handleFilter()
+    },
+    groupCount(name) {
+      return (this.allList || []).filter(x => x.group === name).length
+    },
+    recordRecent(ids) {
+      const arr = Array.isArray(ids) ? ids : [ids]
+      let rec = (this.recentList || []).slice()
+      for (const id of arr) {
+        const env = (this.allList || []).find(x => String(x.id) === String(id))
+        if (!env) continue
+        rec = rec.filter(r => String(r.id) !== String(id))
+        rec.unshift({ id: String(id), name: env.name, ts: Date.now() })
+      }
+      this.recentList = rec.slice(0, 8)
+      try {
+        localStorage.setItem('vb_recent', JSON.stringify(this.recentList))
+      } catch (e) {
+        // ignore
+      }
+    },
+    launchRecent(r) {
+      const env = (this.allList || []).find(x => String(x.id) === String(r.id))
+      if (env) this.handleLaunch(env)
     },
     handleFilter() {
       this.listQuery.page = 1
@@ -1232,15 +1447,35 @@ export default {
     },
     async handleGridStart() {
       if (this.selectedRows.length === 0) {
-        this.$notify({
-          title: '错误提示',
-          message: '至少需要勾选一个环境',
-          type: 'warning',
-          duration: 2000
-        })
+        this.openSyncDialog()
         return
       }
       const ids = this.selectedRows.map(row => row.id.toString())
+      await this.launchGridIds(ids)
+    },
+    async openSyncDialog() {
+      try {
+        const envs = await getBrowserList()
+        this.allList = envs
+        this.syncEnvList = envs
+        this.syncEnvIds = (this.selectedRows.length
+          ? this.selectedRows.map(r => String(r.id))
+          : envs.map(e => String(e.id)))
+        this.syncDialogVisible = true
+      } catch (e) {
+        this.$notify.error({ title: '加载环境失败', message: String((e && e.message) || e) })
+      }
+    },
+    async confirmSyncDialog() {
+      if (!this.syncEnvIds.length) {
+        this.$message.warning('请至少勾选一个环境')
+        return
+      }
+      const ids = this.syncEnvIds.slice()
+      this.syncDialogVisible = false
+      await this.launchGridIds(ids)
+    },
+    async launchGridIds(ids) {
       this.gridLoading = true
       try {
         const ret = await chromeSendTimeout('launchGrid', 60000, ids, {
@@ -1248,6 +1483,7 @@ export default {
           height: window.screen.availHeight
         })
         const data = ret && ret.data ? ret.data : ret || {}
+        this.recordRecent(ids)
         this.$notify({
           title: '同步器',
           message: `已启动并排列 ${data.arranged || 0} / ${data.total || ids.length} 个环境窗口`,
@@ -1255,6 +1491,7 @@ export default {
           duration: 3000
         })
         await updateRuningState()
+        await this.getList()
       } catch (e) {
         this.$notify.error({
           title: '同步器失败',
@@ -1263,6 +1500,64 @@ export default {
         })
       }
       this.gridLoading = false
+    },
+    proxyCheckUrl(p) {
+      const proto = (p.protocol || 'http').toLowerCase()
+      const auth = p.user ? encodeURIComponent(p.user) + ':' + encodeURIComponent(p.pass || '') + '@' : ''
+      return `${proto}://${auth}${p.host}:${p.port}`
+    },
+    async testAllProxies() {
+      if (this.testingProxies) return
+      const list = (this.proxyList || []).slice()
+      if (!list.length) {
+        this.$message.info('代理库为空，请先到代理页添加代理')
+        return
+      }
+      this.testingProxies = true
+      let ok = 0
+      const updated = []
+      for (const p of list) {
+        let status = 'fail'
+        try {
+          const res = await chromeSendTimeout('checkProxy', 8000, this.proxyCheckUrl(p))
+          const val = res && res.data !== undefined ? res.data : res
+          status = val && (val.ok === true || val === true) ? 'ok' : 'fail'
+        } catch (e) {
+          status = 'fail'
+        }
+        if (status === 'ok') ok++
+        updated.push({ ...p, status, lastTest: Date.now() })
+      }
+      this.proxyList = updated
+      try {
+        await setGlobalData('proxies', updated)
+      } catch (e) {
+        // ignore
+      }
+      this.testingProxies = false
+      this.$notify({
+        title: '代理测速完成',
+        message: `连通 ${ok} / ${updated.length}`,
+        type: ok === updated.length ? 'success' : 'warning',
+        duration: 2500
+      })
+    },
+    async closeAllEnvs() {
+      const running = (this.allList || []).filter(x => x.isRunning)
+      if (!running.length) {
+        this.$message.info('当前没有正在运行的环境')
+        return
+      }
+      for (const env of running) {
+        try {
+          await chromeSend('closeBrowser', String(env.id))
+        } catch (e) {
+          // ignore individual failures
+        }
+      }
+      await updateRuningState()
+      await this.getList()
+      this.$notify({ title: '已全部关闭', message: `已关闭 ${running.length} 个环境`, type: 'success', duration: 2000 })
     },
     handleBatchStart() {
       if (this.selectedRows.length === 0) {
@@ -1616,6 +1911,7 @@ export default {
       row.runLoading = true
       try {
         await chromeSend('launchBrowser', row.id.toString())
+        this.recordRecent(row.id)
       } catch (e) {
         row.runLoading = false
         this.$notify.error({ title: '启动失败', message: String((e && e.message) || e), duration: 6000 })
@@ -1972,6 +2268,7 @@ export default {
     async searchList() {
       try {
         let fullList = await getBrowserList()
+        this.allList = fullList.slice()
         fullList = fullList.filter(item => {
           return this.listQuery.group === '' || item.group === this.listQuery.group
         })

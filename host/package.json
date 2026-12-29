@@ -11,6 +11,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "adm-zip": "^0.7.2",
     "classic-level": "^3.0.0",
     "ws": "^8.18.0"
   },

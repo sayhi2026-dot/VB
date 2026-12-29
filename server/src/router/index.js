@@ -121,6 +121,30 @@ export const constantRoutes = [
     ]
   },
   {
+    path: '/extensions',
+    component: Layout,
+    children: [
+      {
+        path: '',
+        component: require('@/views/extensions/index').default,
+        name: 'Extensions',
+        meta: { title: 'extensions', icon: 'extensions' }
+      }
+    ]
+  },
+  {
+    path: '/api',
+    component: Layout,
+    children: [
+      {
+        path: '',
+        component: require('@/views/api/index').default,
+        name: 'LocalApi',
+        meta: { title: 'api', icon: 'connection' }
+      }
+    ]
+  },
+  {
     path: '/backup',
     component: Layout,
     redirect: '/backup/index',

@@ -7,6 +7,7 @@ const { spawn } = require('child_process')
 const { EventEmitter } = require('events')
 const { CDP } = require('./cdp')
 const { copyLegacyProfileAsync } = require('./migration')
+const { extensionPathsForEnv } = require('./extensions')
 
 const WEBGL_FALLBACK = {
   Intel: 'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0)',
@@ -454,6 +455,15 @@ class Launcher extends EventEmitter {
       'about:blank'
     ]
     if (cfg.userAgent) args.push(`--user-agent=${cfg.userAgent}`)
+    try {
+      const extPaths = extensionPathsForEnv(this.dataDir, id)
+      if (extPaths.length) {
+        args.push(`--load-extension=${extPaths.join(',')}`)
+        args.push(`--disable-extensions-except=${extPaths.join(',')}`)
+      }
+    } catch (e) {
+      // ignore extension loading errors
+    }
     if (process.env.VB_BROWSER_HEADLESS === '1') args.push('--headless=new', '--disable-gpu')
     // A previous run leaves DevToolsActivePort behind with its old random port;
     // remove it so this launch never connects to a stale (refused) endpoint.

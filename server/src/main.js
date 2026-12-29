@@ -8,6 +8,7 @@ import './styles/element-variables.scss'
 
 import '@/styles/index.scss' // global css
 import '@/styles/vb-theme.scss' // Virtual Browser 2.4 style overrides
+import '@/styles/vb-workbench.scss' // 3.x workbench layout
 
 import App from './App'
 import store from './store'
