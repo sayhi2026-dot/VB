@@ -4,6 +4,8 @@ export default {
     browser: '浏览器',
     browser_list: '环境列表',
     group: '分组管理',
+    proxy: '代理管理',
+    settings: '系统设置',
     backup: '备份与恢复',
     extensions: '插件',
     crx_store: '插件市场',

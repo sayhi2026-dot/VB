@@ -97,6 +97,30 @@ export const constantRoutes = [
     ]
   },
   {
+    path: '/proxy',
+    component: Layout,
+    children: [
+      {
+        path: '',
+        component: require('@/views/proxy/index').default,
+        name: 'Proxy',
+        meta: { title: 'proxy', icon: 'connection' }
+      }
+    ]
+  },
+  {
+    path: '/settings',
+    component: Layout,
+    children: [
+      {
+        path: '',
+        component: require('@/views/settings/index').default,
+        name: 'Settings',
+        meta: { title: 'settings', icon: 'setting' }
+      }
+    ]
+  },
+  {
     path: '/backup',
     component: Layout,
     redirect: '/backup/index',

@@ -684,6 +684,59 @@ class Launcher extends EventEmitter {
     }
   }
 
+  async arrangeGrid(ids, screen) {
+    const list = (Array.isArray(ids) ? ids : []).map(String).filter(id => this.running.has(id))
+    if (!list.length) return { arranged: 0, total: 0 }
+    const cols = Math.ceil(Math.sqrt(list.length))
+    const rows = Math.ceil(list.length / cols)
+    const availW = Math.max(640, Number(screen && screen.width) || 1920)
+    const availH = Math.max(480, Number(screen && screen.height) || 1080)
+    const w = Math.floor(availW / cols)
+    const h = Math.floor(availH / rows)
+    let arranged = 0
+    for (let i = 0; i < list.length; i++) {
+      const entry = this.running.get(list[i])
+      if (!entry || !entry.cdp) continue
+      try {
+        const { targetInfos = [] } = await entry.cdp.send('Target.getTargets')
+        const page = targetInfos.find(t => t.type === 'page')
+        if (!page) continue
+        const { windowId } = await entry.cdp.send('Browser.getWindowForTarget', {
+          targetId: page.targetId
+        })
+        const bounds = {
+          left: (i % cols) * w,
+          top: Math.floor(i / cols) * h,
+          width: w,
+          height: h,
+          windowState: 'normal'
+        }
+        await entry.cdp
+          .send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } })
+          .catch(() => {})
+        await entry.cdp.send('Browser.setWindowBounds', { windowId, bounds }).catch(() => {})
+        await entry.cdp.send('Target.activateTarget', { targetId: page.targetId }).catch(() => {})
+        arranged++
+      } catch (e) {
+        // skip this window
+      }
+    }
+    return { arranged, total: list.length }
+  }
+
+  async launchGrid(envs, allIds, screen) {
+    const list = Array.isArray(envs) ? envs : []
+    await Promise.all(
+      list.map(env =>
+        this.launchEnv(env, env.__geo || null).catch(err => {
+          this.emit('log', `同步器启动环境 ${env.id} 失败：${err.message}`)
+        })
+      )
+    )
+    await sleep(400)
+    return this.arrangeGrid(allIds, screen)
+  }
+
   async closeEnv(id) {
     const key = String(id)
     const entry = this.running.get(key)

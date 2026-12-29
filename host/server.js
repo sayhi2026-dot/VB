@@ -334,6 +334,43 @@ async function main() {
         const ok = await launcher.closeEnv(params[0])
         return { data: ok }
       }
+      case 'arrangeGrid': {
+        const ids = Array.isArray(params[0]) ? params[0] : []
+        const screen = params[1] || {}
+        return { data: await launcher.arrangeGrid(ids, screen) }
+      }
+      case 'launchGrid': {
+        const ids = Array.isArray(params[0]) ? params[0].map(String) : []
+        const screen = params[1] || {}
+        const envs = []
+        for (const id of ids) {
+          const env = store.getBrowser(id)
+          if (!env) continue
+          if (launcher.runningIds().includes(id)) continue
+          const geo = (store.state.geoByEnv && store.state.geoByEnv[id]) || null
+          envs.push({
+            ...env,
+            startUrl: startUrlFor(env),
+            __startUrl: startUrlFor(env),
+            __geo: geo
+          })
+        }
+        return { data: await launcher.launchGrid(envs, ids, screen) }
+      }
+      case 'openDataDir': {
+        try {
+          const opener =
+            process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
+          const child = require('child_process').spawn(opener, [dataDir], {
+            detached: true,
+            stdio: 'ignore'
+          })
+          child.unref()
+          return { data: true }
+        } catch (e) {
+          return { data: false }
+        }
+      }
       case 'checkProxy': {
         const ok = await checkProxy(params[0])
         return ok

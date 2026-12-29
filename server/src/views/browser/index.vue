@@ -28,8 +28,19 @@
             <el-dropdown-item @click.native="handleBatchSetGroup">
               {{ $t('browser.batchGroup') }}
             </el-dropdown-item>
+            <el-dropdown-item divided @click.native="handleGridStart">
+              开启同步器（宫格排列窗口）
+            </el-dropdown-item>
           </el-dropdown-menu>
         </el-dropdown>
+        <el-button
+          class="filter-item"
+          icon="el-icon-menu"
+          :loading="gridLoading"
+          @click="handleGridStart"
+        >
+          同步器
+        </el-button>
       </div>
       <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px">
         <el-button class="filter-item" icon="el-icon-refresh" @click="handleRefresh">刷新</el-button>
@@ -238,6 +249,27 @@
                       <el-radio-button :label="2">{{ $t('browser.custom') }}</el-radio-button>
                     </el-radio-group>
                     <div v-if="form.proxy.mode == 2" style="margin-top: 10px">
+                      <el-form-item label="从代理库选择" label-width="100px">
+                        <el-select
+                          placeholder="选择已保存的代理"
+                          style="width: 320px"
+                          @change="applySavedProxy"
+                        >
+                          <el-option
+                            v-for="p in proxyList"
+                            :key="p.id"
+                            :label="p.name + ' · ' + p.protocol + ' ' + p.host + ':' + p.port"
+                            :value="p.id"
+                          />
+                        </el-select>
+                        <el-button
+                          type="text"
+                          style="margin-left: 8px"
+                          @click="$router.push('/proxy')"
+                        >
+                          管理代理库
+                        </el-button>
+                      </el-form-item>
                       <el-form-item :label="$t('browser.proxy.protocol')" label-width="70px">
                         <el-select v-model="form.proxy.protocol" style="width: 100px">
                           <el-option value="HTTP" />
@@ -880,6 +912,8 @@ export default {
       list: null,
       listLoading: true,
       favorites: {},
+      proxyList: [],
+      gridLoading: false,
       listQuery: {
         page: 1,
         limit: 5,
@@ -1158,6 +1192,7 @@ export default {
       this.list = await getBrowserList()
       this.GlobalData = await getGlobalData()
       this.apiLink = this.GlobalData.apiLink || ''
+      this.proxyList = Array.isArray(this.GlobalData.proxies) ? this.GlobalData.proxies : []
       this.processUpdateData()
       await updateRuningState()
       this.listLoading = false
@@ -1184,6 +1219,50 @@ export default {
     },
     handleSelectionChange(selection) {
       this.selectedRows = selection
+    },
+    applySavedProxy(id) {
+      const p = this.proxyList.find(item => item.id === id)
+      if (!p) return
+      this.$set(this.form.proxy, 'mode', 2)
+      this.$set(this.form.proxy, 'protocol', String(p.protocol || 'HTTP').toUpperCase())
+      this.$set(this.form.proxy, 'host', p.host || '')
+      this.$set(this.form.proxy, 'port', String(p.port || ''))
+      this.$set(this.form.proxy, 'user', p.user || '')
+      this.$set(this.form.proxy, 'pass', p.pass || '')
+    },
+    async handleGridStart() {
+      if (this.selectedRows.length === 0) {
+        this.$notify({
+          title: '错误提示',
+          message: '至少需要勾选一个环境',
+          type: 'warning',
+          duration: 2000
+        })
+        return
+      }
+      const ids = this.selectedRows.map(row => row.id.toString())
+      this.gridLoading = true
+      try {
+        const ret = await chromeSendTimeout('launchGrid', 60000, ids, {
+          width: window.screen.availWidth,
+          height: window.screen.availHeight
+        })
+        const data = ret && ret.data ? ret.data : ret || {}
+        this.$notify({
+          title: '同步器',
+          message: `已启动并排列 ${data.arranged || 0} / ${data.total || ids.length} 个环境窗口`,
+          type: 'success',
+          duration: 3000
+        })
+        await updateRuningState()
+      } catch (e) {
+        this.$notify.error({
+          title: '同步器失败',
+          message: String((e && e.message) || e),
+          duration: 6000
+        })
+      }
+      this.gridLoading = false
     },
     handleBatchStart() {
       if (this.selectedRows.length === 0) {

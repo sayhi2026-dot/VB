@@ -2,8 +2,10 @@ export default {
   route: {
     dashboard: 'Dashboard',
     browser: 'Browser',
-    browser_list: 'List',
-    group: 'Group',
+    browser_list: 'Environments',
+    group: 'Groups',
+    proxy: 'Proxies',
+    settings: 'Settings',
     backup: 'Backup & Restore',
     guide: 'Guide',
     permission: 'Permission',

@@ -78,13 +78,17 @@ export default {
           label: this.$t('route.browser') + ' / ' + this.$t('route.browser_list')
         },
         { path: '/group', icon: 'el-icon-folder-opened', label: this.$t('route.group') },
-        { path: '/backup', icon: 'el-icon-document', label: this.$t('route.backup') }
+        { path: '/proxy', icon: 'el-icon-connection', label: this.$t('route.proxy') },
+        { path: '/backup', icon: 'el-icon-document', label: this.$t('route.backup') },
+        { path: '/settings', icon: 'el-icon-setting', label: this.$t('route.settings') }
       ]
     },
     breadcrumb() {
       const path = this.$route.path
       if (path === '/index' || path === '/') return [this.$t('route.browser'), '环境列表']
       if (path === '/group') return [this.$t('route.browser'), this.$t('route.group')]
+      if (path.startsWith('/proxy')) return [this.$t('route.proxy')]
+      if (path.startsWith('/settings')) return [this.$t('route.settings')]
       if (path.startsWith('/backup')) return [this.$t('route.backup')]
       const titles = (this.$route.matched || [])
         .map(r => r.meta && r.meta.title)
