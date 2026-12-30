@@ -81,6 +81,25 @@ function prepareProfile(profileDir) {
     if (prefs.browser && typeof prefs.browser === 'object') delete prefs.browser.theme
     // Clean blank new-tab page instead of Google shortcuts/search background.
     prefs.newtab_page_location_override = 'about:blank'
+    // Hide Chromium's tab-search / Google Lens toolbar button (magnifying glass);
+    // the original app's environment windows don't show it. Keep any user-pinned
+    // extension actions, just never pin tab-search.
+    try {
+      if (!prefs.toolbar || typeof prefs.toolbar !== 'object') prefs.toolbar = {}
+      const pinned = Array.isArray(prefs.toolbar.pinned_actions) ? prefs.toolbar.pinned_actions : []
+      prefs.toolbar.pinned_actions = pinned.filter(id => {
+        const s = String(id || '').toLowerCase()
+        return s !== 'tab-search' && s !== 'glic' && s !== 'lens'
+      })
+      prefs.toolbar.tab_search_migration_complete = true
+      prefs.toolbar.pinned_cast_migration_complete = true
+      prefs.toolbar.pinned_chrome_labs_migration_complete = true
+      if ('pinned_search_companion_migration_complete' in prefs.toolbar) {
+        prefs.toolbar.pinned_search_companion_migration_complete = true
+      }
+    } catch (e) {
+      // non-fatal
+    }
     fs.writeFileSync(pf, JSON.stringify(prefs))
     fs.writeFileSync(marker, new Date().toISOString())
   } catch (e) {
