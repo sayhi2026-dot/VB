@@ -11,7 +11,7 @@
   !define HERE "."
 !endif
 !ifndef VERSION
-  !define VERSION "0.21.0"
+  !define VERSION "0.22.0"
 !endif
 
 !define APPNAME "Virtual Browser"
@@ -47,6 +47,11 @@ Section "Virtual Browser" SecMain
   Sleep 800
   Delete "$LOCALAPPDATA\VB\ui-url.txt"
 
+  ; Remove previous vb-browser executables so stale copies/icon cache
+  ; entries aren't picked after an in-place upgrade.
+  SetOutPath "$INSTDIR\runtime\chrome-win64"
+  Delete "$INSTDIR\runtime\chrome-win64\vb-browser*.exe"
+
   SetOutPath "$INSTDIR"
   File /r "${SRC}\*.*"
 
@@ -54,6 +59,13 @@ Section "Virtual Browser" SecMain
   CreateShortCut "$DESKTOP\VB.lnk" "$WINDIR\System32\wscript.exe" '"$INSTDIR\VB.vbs"' "$INSTDIR\ui\server\favicon.ico"
   CreateShortCut "$SMPROGRAMS\VB.lnk" "$WINDIR\System32\wscript.exe" '"$INSTDIR\VB.vbs"' "$INSTDIR\ui\server\favicon.ico"
   WriteUninstaller "$INSTDIR\uninstall.exe"
+
+  ; Refresh Explorer's icon cache so the new environment-browser taskbar icon
+  ; shows immediately after an upgrade.
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  IfFileExists "$WINDIR\System32\ie4uinit.exe" 0 iconRefreshDone
+  nsExec::ExecToLog '"$WINDIR\System32\ie4uinit.exe" -show'
+  iconRefreshDone:
 
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB" "DisplayName" "${APPNAME} (VB)"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VB" "DisplayVersion" "${VERSION}"

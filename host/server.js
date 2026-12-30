@@ -26,7 +26,7 @@ const {
 } = require('./lib/extensions')
 
 const APP_ROOT = __dirname
-const HOST_VERSION = '0.21.0'
+const HOST_VERSION = '0.22.0'
 
 async function fetchTextUrl(url, timeoutMs = 12000) {
   const u = String(url || '').trim()

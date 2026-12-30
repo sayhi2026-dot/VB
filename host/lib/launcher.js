@@ -140,9 +140,26 @@ function findChrome(appRoot) {
   if (process.env.VB_CHROME) candidates.push(process.env.VB_CHROME)
   const runtime = path.join(appRoot, 'runtime')
   if (process.platform === 'win32') {
+    // Prefer the versioned vb-browser-<ver>.exe copy (rcedit-patched VB icon).
+    // The version in the file name also gives Windows a fresh icon-cache
+    // entry after an in-place upgrade, so the environment taskbar button
+    // never keeps Chrome for Testing's magnifier icon.
+    for (const dirname of ['chrome-win64', 'chrome-win']) {
+      try {
+        const dir = path.join(runtime, dirname)
+        const files = fs.readdirSync(dir)
+        const versioned = files
+          .filter(f => /^vb-browser-.+\.exe$/i.test(f))
+          .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+        if (versioned.length) candidates.push(path.join(dir, versioned[0]))
+        if (files.some(f => /^vb-browser\.exe$/i.test(f))) {
+          candidates.push(path.join(dir, 'vb-browser.exe'))
+        }
+      } catch (e) {
+        // ignore missing runtime dir
+      }
+    }
     candidates.push(
-      path.join(runtime, 'chrome-win64', 'vb-browser.exe'),
-      path.join(runtime, 'chrome-win', 'vb-browser.exe'),
       path.join(runtime, 'chrome-win', 'chrome.exe'),
       path.join(runtime, 'chrome-win64', 'chrome.exe'),
       path.join(process.env.PROGRAMFILES || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),

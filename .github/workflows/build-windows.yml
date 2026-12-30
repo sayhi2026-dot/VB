@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     env:
       npm_config_replace_registry_host: always
-      VB_VERSION: '0.21.0'
+      VB_VERSION: '0.22.0'
     steps:
       - uses: actions/checkout@v4
 
@@ -66,10 +66,12 @@ jobs:
           Expand-Archive chrome-win64.zip -DestinationPath chrome-cft -Force
           Copy-Item chrome-cft\chrome-win64 dist\VB\runtime\chrome-win64 -Recurse -Force
           # Environment browser copy with VB icon (Chrome for Testing's own
-          # magnifier icon must not appear on the taskbar).
-          Copy-Item dist\VB\runtime\chrome-win64\chrome.exe dist\VB\runtime\chrome-win64\vb-browser.exe -Force
+          # magnifier icon must not appear on the taskbar). The version in the
+          # file name forces a new Windows icon-cache entry on every upgrade.
+          $vbExe = "dist\VB\runtime\chrome-win64\vb-browser-$env:VB_VERSION.exe"
+          Copy-Item dist\VB\runtime\chrome-win64\chrome.exe $vbExe -Force
           Invoke-WebRequest -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile "rcedit-x64.exe"
-          & .\rcedit-x64.exe "dist\VB\runtime\chrome-win64\vb-browser.exe" --set-icon "dist\VB\electron\icon.ico" --set-version-string "ProductName" "VirtualBrowser" --set-version-string "FileDescription" "VirtualBrowser"
+          & .\rcedit-x64.exe $vbExe --set-icon "dist\VB\electron\icon.ico" --set-version-string "ProductName" "VirtualBrowser" --set-version-string "FileDescription" "VirtualBrowser"
           if ($LASTEXITCODE -ne 0) { throw "rcedit failed to set VB browser icon" }
           # Chromium also loads its window/taskbar icon from chrome.dll; patch
           # it too so environment windows show the VB blue V rather than the
