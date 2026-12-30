@@ -699,3 +699,9 @@
     word-break: break-all;
   }
 }
+
+.elog-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}

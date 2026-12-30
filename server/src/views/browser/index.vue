@@ -1078,10 +1078,18 @@
             <span class="k">数据目录</span>
             <span class="v mono small">{{ envLogData.info.profileDir || '-' }}</span>
           </div>
+          <div class="elog-row">
+            <span class="k">日志文件</span>
+            <span class="v mono small">{{ envLogData.info.logFile || '-' }}</span>
+          </div>
         </div>
         <div class="elog-toolbar">
-          <span>本次控制台运行期间记录（最近 200 条，每 2.5 秒自动刷新）</span>
-          <el-button size="mini" icon="el-icon-refresh" @click="loadEnvLog">刷新</el-button>
+          <span>持久化记录（最近 200 条，每 2.5 秒自动刷新）</span>
+          <div class="elog-actions">
+            <el-button size="mini" icon="el-icon-refresh" @click="loadEnvLog">刷新</el-button>
+            <el-button size="mini" icon="el-icon-download" :disabled="!envLogData.logs.length" @click="downloadEnvLog">导出</el-button>
+            <el-button size="mini" icon="el-icon-delete" :disabled="!envLogData.logs.length" @click="clearEnvLog">清空</el-button>
+          </div>
         </div>
         <div class="elog-list">
           <div v-for="(l, i) in envLogData.logs" :key="i" class="elog-item">
@@ -2379,6 +2387,39 @@ export default {
       if (this.envLogTimer) {
         clearInterval(this.envLogTimer)
         this.envLogTimer = null
+      }
+    },
+    downloadEnvLog() {
+      const row = this.envLogRow || {}
+      const info = this.envLogData.info || {}
+      const header = [
+        `环境：${row.name || '-'} (ID ${row.id || '-'})`,
+        `状态：${info.running ? '运行中' : '未运行'}  PID：${info.pid || '-'}`,
+        `启动耗时：${info.launchMs || '-'} ms`,
+        `日志文件：${info.logFile || '-'}`,
+        ''
+      ]
+      const lines = (this.envLogData.logs || []).map(l => {
+        const d = new Date(Number(l.t) || 0)
+        const stamp = l.t && !isNaN(d.getTime()) ? d.toISOString() : ''
+        return `${stamp} ${l.msg}`
+      })
+      const blob = new Blob([header.join('\n') + '\n' + lines.join('\n')], { type: 'text/plain;charset=utf-8' })
+      saveAs(blob, `env-${row.id || 'unknown'}-log.txt`)
+    },
+    async clearEnvLog() {
+      if (!this.envLogRow) return
+      try {
+        await this.$confirm('确定清空该环境的日志文件吗？', '清空日志', { type: 'warning' })
+      } catch (e) {
+        return
+      }
+      try {
+        await chromeSend('clearEnvLogs', String(this.envLogRow.id))
+        await this.loadEnvLog()
+        this.$message.success('日志已清空')
+      } catch (e) {
+        this.$message.error(String((e && e.message) || e))
       }
     },
     onEnvSortChange({ prop, order }) {

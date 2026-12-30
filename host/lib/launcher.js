@@ -322,23 +322,82 @@ class Launcher extends EventEmitter {
     this.chromePath = null
   }
 
+  logFile(id) {
+    return path.join(this.dataDir, 'logs', `env-${String(id).replace(/[^a-zA-Z0-9_-]/g, '_')}.log`)
+  }
+
   logEnv(id, msg) {
     const key = String(id)
     if (!key) return
+    const t = Date.now()
     try {
       const arr = this.envLogs.get(key) || []
-      arr.push({ t: Date.now(), msg: String(msg) })
+      arr.push({ t, msg: String(msg) })
       if (arr.length > 200) arr.splice(0, arr.length - 200)
       this.envLogs.set(key, arr)
+      try {
+        const f = this.logFile(key)
+        fs.mkdirSync(path.dirname(f), { recursive: true })
+        try {
+          if (fs.statSync(f).size > 2 * 1024 * 1024) {
+            fs.renameSync(f, f + '.old')
+          }
+        } catch (e) {
+          // file may not exist yet
+        }
+        fs.appendFileSync(f, `${new Date(t).toISOString()} ${String(msg)}\n`)
+      } catch (e) {
+        // disk log is best-effort
+      }
     } catch (e) {
       // ignore
     }
     this.emit('log', `环境 ${key}：${msg}`)
   }
 
+  loadEnvLogsFromDisk(id) {
+    const key = String(id)
+    const out = []
+    try {
+      const f = this.logFile(key)
+      if (!fs.existsSync(f)) return out
+      const lines = fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean)
+      for (const line of lines.slice(-200)) {
+        const sp = line.indexOf(' ')
+        if (sp > 0 && /^\d{4}-\d{2}-\d{2}T/.test(line)) {
+          const t = Date.parse(line.slice(0, sp))
+          if (!isNaN(t)) {
+            out.push({ t, msg: line.slice(sp + 1) })
+            continue
+          }
+        }
+        out.push({ t: 0, msg: line })
+      }
+    } catch (e) {
+      // ignore
+    }
+    return out
+  }
+
+  clearEnvLogs(id) {
+    const key = String(id)
+    this.envLogs.delete(key)
+    try {
+      const f = this.logFile(key)
+      if (fs.existsSync(f)) fs.writeFileSync(f, '')
+    } catch (e) {
+      // ignore
+    }
+    return true
+  }
+
   getEnvLogs(id) {
     const key = String(id)
     const entry = this.running.get(key)
+    if (!this.envLogs.has(key)) {
+      const disk = this.loadEnvLogsFromDisk(key)
+      if (disk.length) this.envLogs.set(key, disk)
+    }
     const logs = this.envLogs.get(key) || []
     const info = {
       id: key,
@@ -349,6 +408,7 @@ class Launcher extends EventEmitter {
       cdpReadyAt: entry ? entry.cdpReadyAt || 0 : 0,
       launchMs: entry && entry.startedAt && entry.cdpReadyAt ? entry.cdpReadyAt - entry.startedAt : 0,
       lastExitAt: this.lastExitAt && this.lastExitAt[key] ? this.lastExitAt[key] : 0,
+      logFile: this.logFile(key),
       stderrTail: entry && entry.stderrTail ? entry.stderrTail.slice(-1200) : ''
     }
     return { info, logs }
