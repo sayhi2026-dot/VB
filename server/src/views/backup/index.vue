@@ -1,5 +1,18 @@
 <template>
   <div class="app-container backup-page">
+    <div class="page-hero">
+      <div class="ph-left">
+        <span class="ph-ic"><i class="el-icon-cloudy" /></span>
+        <div>
+          <div class="ph-title">云同步</div>
+          <div class="ph-sub">环境配置与数据的加密备份、恢复与跨设备同步</div>
+        </div>
+      </div>
+      <div class="ph-right">
+        <span class="ph-pill">WebDAV · OneDrive · Google Drive</span>
+        <el-button size="mini" @click="$router.push('/index')">返回工作台</el-button>
+      </div>
+    </div>
     <el-card class="box-card">
       <div slot="header" class="clearfix">
         <span>数据备份与恢复</span>

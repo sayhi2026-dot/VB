@@ -345,6 +345,15 @@
       size="800px"
     >
       <div class="drawer-content">
+        <div class="drawer-head">
+          <div class="drawer-tabs">
+            <span :class="{ on: formTab === 'basic' }" @click="formTab = 'basic'">基础设置</span>
+            <span :class="{ on: formTab === 'advanced' }" @click="formTab = 'advanced'">高级设置</span>
+          </div>
+          <div class="drawer-summary">
+            {{ form.name || '未命名环境' }} · {{ form.os || 'Win 11' }} · {{ proxySummary }} · {{ form.group || $t('group.default') }}
+          </div>
+        </div>
         <div class="form-wrap">
           <el-form
             ref="dataForm"
@@ -354,7 +363,7 @@
             label-width="100px"
           >
             <el-timeline>
-              <el-timeline-item>
+              <el-timeline-item v-show="formTab === 'basic'">
                 <h3>{{ $t('browser.basic') }}</h3>
                 <div>
                   <el-form-item :label="$t('browser.name')" prop="name">
@@ -484,7 +493,7 @@
                   </el-form-item>
                 </div>
               </el-timeline-item>
-              <el-timeline-item>
+              <el-timeline-item v-show="formTab === 'advanced'">
                 <h3>{{ $t('browser.advanced') }}</h3>
                 <div>
                   <el-form-item :label="$t('browser.ua')">
@@ -1059,6 +1068,7 @@ export default {
       tableKey: 0,
       list: null,
       listLoading: true,
+      formTab: 'basic',
       favorites: {},
       compact: typeof window !== 'undefined' ? window.innerWidth < 1150 : false,
       runningIds: [],
@@ -1353,6 +1363,7 @@ export default {
       id: 0,
       name: this.$t('group.default')
     })
+    this.$watch('$route.query', () => this.applyRouteQuery(), { immediate: true })
   },
   computed: {
     sideGroups() {
@@ -1363,6 +1374,13 @@ export default {
     },
     favoriteCount() {
       return Object.keys(this.favorites || {}).length
+    },
+    proxySummary() {
+      const p = (this.form && this.form.proxy) || {}
+      const mode = Number(p.mode)
+      if (mode === 1) return '不使用代理'
+      if (mode === 2) return `${p.protocol || 'HTTP'} ${p.host || ''}:${p.port || ''}`.trim()
+      return '系统代理'
     },
     proxyHealth() {
       const arr = this.proxyList || []
@@ -1396,6 +1414,29 @@ export default {
     selectGroup(name) {
       this.listQuery.group = name || ''
       this.handleFilter()
+    },
+    applyRouteQuery() {
+      const q = (this.$route && this.$route.query) || {}
+      let handled = false
+      if (q.search) {
+        this.listQuery.title = String(q.search)
+        handled = true
+      }
+      if (q.new === '1') {
+        this.handleCreate()
+        handled = true
+      }
+      if (q.action) {
+        const act = String(q.action)
+        if (act === 'sync') this.openSyncDialog()
+        else if (act === 'speed') this.testAllProxies()
+        else if (act === 'closeall') this.closeAllEnvs()
+        handled = true
+      }
+      if (handled) {
+        if (q.search) this.handleFilter()
+        this.$router.replace({ path: '/index' }).catch(() => {})
+      }
     },
     groupCount(name) {
       return (this.allList || []).filter(x => x.group === name).length
@@ -1738,6 +1779,7 @@ export default {
     },
     handleCreate() {
       this.resetForm()
+      this.formTab = 'basic'
       this.dialogStatus = 'create'
       this.dialogFormVisible = true
       this.$nextTick(() => {
@@ -1857,6 +1899,7 @@ export default {
     },
     handleUpdate(row) {
       this.resetForm()
+      this.formTab = 'basic'
       this.dialogStatus = 'update'
       this.dialogFormVisible = true
       this.$nextTick(() => {

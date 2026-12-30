@@ -7,6 +7,7 @@ const path = require('path')
 const os = require('os')
 const net = require('net')
 const crypto = require('crypto')
+const { execFile } = require('child_process')
 const { URL } = require('url')
 
 const { Store } = require('./lib/store')
@@ -24,7 +25,7 @@ const {
 } = require('./lib/extensions')
 
 const APP_ROOT = __dirname
-const HOST_VERSION = '0.7.2'
+const HOST_VERSION = '0.8.0'
 
 function parseArgs(argv) {
   const out = {}
@@ -263,6 +264,10 @@ async function main() {
       if (v && !/^[a-z][a-z0-9+.-]*:\/\//i.test(v) && v !== 'about:blank') v = 'https://' + v
       if (v) return v
     }
+    if (!homepage || Number(homepage.mode) !== 1) {
+      const gd = store.globalData || {}
+      if (gd.startupPage === 'blank') return 'about:blank'
+    }
     return workerUrlFor(env.id)
   }
 
@@ -396,6 +401,36 @@ async function main() {
       case 'getApiKey': {
         return { data: getOrCreateApiKey() }
       }
+      case 'getAutoStart': {
+        return { data: await getAutoStart() }
+      }
+      case 'setAutoStart': {
+        return { data: await setAutoStart(!!params[0]) }
+      }
+      case 'getCloseAction': {
+        let v = 'ask'
+        try {
+          const f = path.join(dataDir, 'ui-window', 'close-action.json')
+          if (fs.existsSync(f)) {
+            const d = JSON.parse(fs.readFileSync(f, 'utf8'))
+            if (d && (d.closeAction === 'minimize' || d.closeAction === 'exit')) v = d.closeAction
+          }
+        } catch (e) {
+          // ignore
+        }
+        return { data: v }
+      }
+      case 'setCloseAction': {
+        const v = ['ask', 'minimize', 'exit'].includes(params[0]) ? params[0] : 'ask'
+        try {
+          const dir = path.join(dataDir, 'ui-window')
+          fs.mkdirSync(dir, { recursive: true })
+          fs.writeFileSync(path.join(dir, 'close-action.json'), JSON.stringify({ closeAction: v }))
+        } catch (e) {
+          return { data: false }
+        }
+        return { data: true }
+      }
       case 'rotateApiKey': {
         const key = 'vb_' + crypto.randomBytes(20).toString('hex')
         fs.writeFileSync(apiKeyFile(), key)
@@ -470,6 +505,66 @@ async function main() {
       'x-content-type-options': 'nosniff'
     })
     res.end(data)
+  }
+
+  function vbLauncherVbs() {
+    const candidates = [path.join(APP_ROOT, 'VB.vbs'), path.join(APP_ROOT, 'windows', 'VB.vbs')]
+    for (const f of candidates) {
+      if (fs.existsSync(f)) return f
+    }
+    return null
+  }
+  function getAutoStart() {
+    return new Promise(resolve => {
+      if (process.platform !== 'win32') return resolve(false)
+      try {
+        execFile(
+          'reg.exe',
+          ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'VBConsole'],
+          { windowsHide: true },
+          (err, stdout) => resolve(!err && /VBConsole/i.test(String(stdout || '')))
+        )
+      } catch (e) {
+        resolve(false)
+      }
+    })
+  }
+  function setAutoStart(enabled) {
+    return new Promise(resolve => {
+      if (process.platform !== 'win32') return resolve(false)
+      const vbs = vbLauncherVbs()
+      const wscript = path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'wscript.exe')
+      try {
+        if (enabled) {
+          if (!vbs) return resolve(false)
+          execFile(
+            'reg.exe',
+            [
+              'add',
+              'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run',
+              '/v',
+              'VBConsole',
+              '/t',
+              'REG_SZ',
+              '/d',
+              `"${wscript}" "${vbs}"`,
+              '/f'
+            ],
+            { windowsHide: true },
+            err => resolve(!err)
+          )
+        } else {
+          execFile(
+            'reg.exe',
+            ['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'VBConsole', '/f'],
+            { windowsHide: true },
+            () => resolve(false)
+          )
+        }
+      } catch (e) {
+        resolve(false)
+      }
+    })
   }
 
   function apiKeyFile() {
