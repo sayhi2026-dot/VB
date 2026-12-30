@@ -17,6 +17,7 @@ const {
   acknowledgeBootstrap
 } = require('./lib/migration')
 const { Launcher } = require('./lib/launcher')
+const { parseProxyText } = require('./lib/proxyExtractor')
 const {
   listExtensions,
   installExtension,
@@ -25,7 +26,23 @@ const {
 } = require('./lib/extensions')
 
 const APP_ROOT = __dirname
-const HOST_VERSION = '0.18.0'
+const HOST_VERSION = '0.19.0'
+
+async function fetchTextUrl(url, timeoutMs = 12000) {
+  const u = String(url || '').trim()
+  if (!/^https?:\/\//i.test(u)) throw new Error('代理提取链接必须以 http:// 或 https:// 开头')
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), timeoutMs)
+  try {
+    const resp = await fetch(u, { signal: ac.signal, redirect: 'follow' })
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+    const text = await resp.text()
+    if (text.length > 2 * 1024 * 1024) throw new Error('响应内容过大')
+    return text
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 function parseArgs(argv) {
   const out = {}
@@ -226,6 +243,98 @@ async function main() {
 
   launcher.on('state', payload => broadcast({ type: 'state', running: payload.running }))
   launcher.on('log', msg => console.log('[host]', msg))
+
+  let autoExtractBusy = false
+  async function runAutoProxyResources() {
+    if (autoExtractBusy) return
+    autoExtractBusy = true
+    try {
+      const gd = JSON.parse(JSON.stringify(store.globalData || {}))
+      const resources = Array.isArray(gd.proxyResources) ? gd.proxyResources : []
+      if (!resources.length) return
+      const proxies = Array.isArray(gd.proxies) ? gd.proxies : []
+      const now = Date.now()
+      const keyOf = p =>
+        `${String(p.protocol || 'HTTP').toUpperCase()}|${String(p.host || '').toLowerCase()}|${p.port}|${p.user || ''}`
+      const keys = new Set(proxies.map(keyOf))
+      let changed = false
+      let anySuccess = false
+      let anyFail = false
+      const notes = []
+      for (const r of resources) {
+        const intervalMin = Number(r.autoIntervalMin || 0)
+        if (!(intervalMin > 0) || !r.url) continue
+        const lastAttempt = Number(r.lastAttempt || 0)
+        const lastExtract = Number(r.lastExtract || 0)
+        const last = Math.max(lastAttempt, lastExtract)
+        if (last && now - last < intervalMin * 60000) continue
+        try {
+          const text = await fetchTextUrl(r.url, 15000)
+          const items = parseProxyText(text, r.protocol || 'HTTP')
+          let added = 0
+          for (const it of items) {
+            if (added >= 500) break
+            const p = { protocol: it.protocol || 'HTTP', host: it.host, port: String(it.port), user: it.user || '' }
+            const k = keyOf(p)
+            if (keys.has(k)) continue
+            keys.add(k)
+            proxies.push({
+              id: 'p_auto_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+              name: `自动提取 ${added + 1}`,
+              source: r.name || 'API 自动提取',
+              protocol: p.protocol,
+              host: p.host,
+              port: p.port,
+              user: p.user,
+              pass: it.pass || '',
+              remark: '',
+              status: '',
+              latency: 0,
+              expiresAt: it.expiresAt || null,
+              lastTest: 0
+            })
+            added++
+          }
+          r.lastAttempt = Date.now()
+          r.lastExtract = Date.now()
+          delete r.lastError
+          anySuccess = true
+          changed = true
+          notes.push(`「${r.name || '未命名'}」新增 ${added} 个`)
+          console.log(`[host] 代理资源「${r.name || '未命名'}」自动提取：新增 ${added} 个`)
+        } catch (e) {
+          r.lastAttempt = Date.now()
+          r.lastError = e.message || String(e)
+          anyFail = true
+          changed = true
+          notes.push(`「${r.name || '未命名'}」失败：${r.lastError}`)
+          console.log(`[host] 代理资源「${r.name || '未命名'}」自动提取失败：${r.lastError}`)
+        }
+      }
+      if (changed) {
+        gd.proxies = proxies
+        gd.proxyResources = resources
+        store.setGlobalData(gd)
+        broadcast({
+          type: 'toast',
+          title: '代理自动提取',
+          message: notes.join('；'),
+          level: anySuccess ? 'success' : anyFail ? 'warning' : 'info'
+        })
+        broadcast({ type: 'proxies-updated' })
+      }
+    } catch (e) {
+      console.log('[host] 代理自动提取异常：', e.message)
+    } finally {
+      autoExtractBusy = false
+    }
+  }
+  const autoProxyTimer = setInterval(() => {
+    runAutoProxyResources().catch(() => {})
+  }, 60000)
+  setTimeout(() => {
+    runAutoProxyResources().catch(() => {})
+  }, 6000)
   launcher.on('ui-exit', info => {
     console.log('[host] 控制台窗口已关闭，正在退出…', info && info.code)
     setTimeout(() => shutdown(0), 300)
@@ -236,6 +345,7 @@ async function main() {
   function shutdown(code) {
     if (shuttingDown) return
     shuttingDown = true
+    clearInterval(autoProxyTimer)
     launcher.shutdown()
     for (const res of sseClients) {
       try {
@@ -413,18 +523,8 @@ async function main() {
       }
       case 'fetchProxyApi': {
         const url = String(params[0] || '').trim()
-        if (!/^https?:\/\//i.test(url)) throw new Error('代理提取链接必须以 http:// 或 https:// 开头')
-        const ac = new AbortController()
-        const timer = setTimeout(() => ac.abort(), 12000)
-        try {
-          const resp = await fetch(url, { signal: ac.signal, redirect: 'follow' })
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-          const text = await resp.text()
-          if (text.length > 2 * 1024 * 1024) throw new Error('响应内容过大')
-          return { data: text }
-        } finally {
-          clearTimeout(timer)
-        }
+        const text = await fetchTextUrl(url, 12000)
+        return { data: text }
       }
       case 'getWindowMaterial': {
         let v = 'none'

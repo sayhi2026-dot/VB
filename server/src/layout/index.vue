@@ -4,7 +4,7 @@
       <div class="vb-brand">
         <span class="vb-logo-mark">V</span>
         <span class="vb-brand-name">VirtualBrowser</span>
-        <span class="vb-version">0.18.0</span>
+        <span class="vb-version">0.19.0</span>
       </div>
 
       <nav class="vb-tabs">
@@ -160,6 +160,7 @@ export default {
   created() {
     this.username = getLocalUsername()
     this.applyPreferences()
+    this.initNotifyStream()
     this.onKeydown = e => {
       if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k') {
         e.preventDefault()
@@ -180,6 +181,18 @@ export default {
     }
   },
   beforeDestroy() {
+    if (this._notifyRetry) {
+      clearTimeout(this._notifyRetry)
+      this._notifyRetry = null
+    }
+    if (this._notifyStream) {
+      try {
+        this._notifyStream.close()
+      } catch (e) {
+        // ignore
+      }
+      this._notifyStream = null
+    }
     window.removeEventListener('keydown', this.onKeydown)
     window.removeEventListener('vb-prefs-changed', this.onPrefsChanged)
     if (this.media && this.onMediaChange) {
@@ -190,6 +203,42 @@ export default {
     document.body.className = document.body.className.replace(/\bvb-accent-\w+\b/g, '').trim()
   },
   methods: {
+    initNotifyStream() {
+      if (typeof EventSource === 'undefined') return
+      const token = (window.__VB__ && window.__VB__.token) || ''
+      if (!token) return
+      try {
+        const es = new EventSource('/api/events?token=' + encodeURIComponent(token))
+        this._notifyStream = es
+        es.onmessage = ev => {
+          try {
+            const data = JSON.parse(ev.data)
+            if (data && data.type === 'toast') {
+              this.$notify({
+                title: data.title || '提示',
+                message: data.message || '',
+                type: data.level === 'warning' ? 'warning' : data.level === 'info' ? 'info' : 'success',
+                duration: 5000
+              })
+            }
+          } catch (e) {
+            // ignore malformed SSE payload
+          }
+        }
+        es.onerror = () => {
+          try {
+            es.close()
+          } catch (e) {
+            // ignore
+          }
+          if (this._notifyStream === es) this._notifyStream = null
+          if (this._notifyRetry) clearTimeout(this._notifyRetry)
+          this._notifyRetry = setTimeout(() => this.initNotifyStream(), 5000)
+        }
+      } catch (e) {
+        // EventSource unavailable
+      }
+    },
     isActive(path) {
       if (path === '/index') return this.$route.path === '/index' || this.$route.path === '/'
       return this.$route.path.startsWith(path)

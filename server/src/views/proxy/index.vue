@@ -172,9 +172,11 @@
                 <div class="ar-name">
                   {{ r.name }}
                   <span class="proxy-proto" :class="String(r.protocol || 'HTTP').toLowerCase()">{{ r.protocol }}</span>
+                  <span v-if="(Number(r.autoIntervalMin) || 0) > 0" class="ar-auto">{{ intervalLabel(r.autoIntervalMin) }}</span>
                 </div>
                 <div class="ar-url">{{ r.url }}</div>
                 <div v-if="r.lastExtract" class="ar-last">上次提取：{{ fmtDateTime(r.lastExtract) }}</div>
+                <div v-if="r.lastError" class="ar-error">最近自动提取失败：{{ r.lastError }}</div>
               </div>
               <div class="ar-actions">
                 <el-button size="mini" type="primary" :loading="extractingId === r.id" @click="extractResource(r)">
@@ -218,6 +220,17 @@
             <el-radio-button label="HTTPS" />
             <el-radio-button label="SOCKS5" />
           </el-radio-group>
+        </el-form-item>
+        <el-form-item label="自动提取">
+          <el-select v-model="resourceForm.autoIntervalMin" size="small" style="width: 180px">
+            <el-option label="关闭（仅手动提取）" :value="0" />
+            <el-option label="每 30 分钟" :value="30" />
+            <el-option label="每 1 小时" :value="60" />
+            <el-option label="每 3 小时" :value="180" />
+            <el-option label="每 6 小时" :value="360" />
+            <el-option label="每 12 小时" :value="720" />
+            <el-option label="每 24 小时" :value="1440" />
+          </el-select>
         </el-form-item>
         <el-form-item label="提取后">
           <el-checkbox v-model="resourceForm.autoCheck">自动检测新增代理的可用性</el-checkbox>
@@ -323,7 +336,7 @@ export default {
       dialogVisible: false,
       resourceDialogVisible: false,
       editingResourceId: null,
-      resourceForm: { name: '', url: '', protocol: 'HTTP', autoCheck: false },
+      resourceForm: { name: '', url: '', protocol: 'HTTP', autoCheck: false, autoIntervalMin: 0 },
       resources: [],
       extractingId: '',
       importVisible: false,
@@ -386,6 +399,23 @@ export default {
   },
   mounted() {
     this.load()
+    this._reloadTimer = setInterval(() => {
+      if (
+        !this.dialogVisible &&
+        !this.resourceDialogVisible &&
+        !this.importVisible &&
+        !this.batchTesting &&
+        !this.extractingId
+      ) {
+        this.load(true)
+      }
+    }, 20000)
+  },
+  beforeDestroy() {
+    if (this._reloadTimer) {
+      clearInterval(this._reloadTimer)
+      this._reloadTimer = null
+    }
   },
   methods: {
     onSelectionChange(rows) {
@@ -417,8 +447,8 @@ export default {
         expiresAt: p.expiresAt || null
       }
     },
-    async load() {
-      this.loading = true
+    async load(silent) {
+      if (!silent) this.loading = true
       try {
         const gd = await getGlobalData()
         let arr = gd.proxies
@@ -438,7 +468,7 @@ export default {
             res = []
           }
         }
-        this.resources = Array.isArray(res) ? res.map(r => ({ ...r })) : []
+        this.resources = Array.isArray(res) ? res.map(r => ({ ...r, autoIntervalMin: Number(r.autoIntervalMin) || 0 })) : []
       } catch (e) {
         this.list = []
       }
@@ -447,7 +477,7 @@ export default {
       } catch (e) {
         this.envList = []
       }
-      this.loading = false
+      if (!silent) this.loading = false
     },
     boundNames(row) {
       const h = String(row.host || '').toLowerCase()
@@ -671,6 +701,12 @@ export default {
       const pad = n => String(n).padStart(2, '0')
       return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
     },
+    intervalLabel(min) {
+      const n = Number(min) || 0
+      if (n < 60) return `自动：每 ${n} 分钟`
+      const h = n / 60
+      return `自动：每 ${Number.isInteger(h) ? h : h.toFixed(1)} 小时`
+    },
     async persistResources() {
       const clean = this.resources.map(r => ({
         id: r.id,
@@ -678,18 +714,27 @@ export default {
         url: r.url || '',
         protocol: String(r.protocol || 'HTTP').toUpperCase(),
         autoCheck: !!r.autoCheck,
-        lastExtract: r.lastExtract || 0
+        autoIntervalMin: Number(r.autoIntervalMin) || 0,
+        lastExtract: r.lastExtract || 0,
+        lastAttempt: r.lastAttempt || 0,
+        lastError: r.lastError || ''
       }))
       await setGlobalData('proxyResources', clean)
     },
     openResourceDialog() {
       this.editingResourceId = null
-      this.resourceForm = { name: '', url: '', protocol: 'HTTP', autoCheck: false }
+      this.resourceForm = { name: '', url: '', protocol: 'HTTP', autoCheck: false, autoIntervalMin: 0 }
       this.resourceDialogVisible = true
     },
     openEditResource(r) {
       this.editingResourceId = r.id
-      this.resourceForm = { name: r.name || '', url: r.url || '', protocol: r.protocol || 'HTTP', autoCheck: !!r.autoCheck }
+      this.resourceForm = {
+        name: r.name || '',
+        url: r.url || '',
+        protocol: r.protocol || 'HTTP',
+        autoCheck: !!r.autoCheck,
+        autoIntervalMin: Number(r.autoIntervalMin) || 0
+      }
       this.resourceDialogVisible = true
     },
     async saveResource() {
@@ -703,7 +748,13 @@ export default {
         this.$message.warning('提取链接必须以 http:// 或 https:// 开头')
         return
       }
-      const item = { name, url, protocol: (this.resourceForm.protocol || 'HTTP').toUpperCase(), autoCheck: !!this.resourceForm.autoCheck }
+      const item = {
+        name,
+        url,
+        protocol: (this.resourceForm.protocol || 'HTTP').toUpperCase(),
+        autoCheck: !!this.resourceForm.autoCheck,
+        autoIntervalMin: Number(this.resourceForm.autoIntervalMin) || 0
+      }
       if (this.editingResourceId) {
         const idx = this.resources.findIndex(r => r.id === this.editingResourceId)
         if (idx >= 0) this.resources.splice(idx, 1, { ...this.resources[idx], ...item })
