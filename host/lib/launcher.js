@@ -97,6 +97,17 @@ function prepareProfile(profileDir) {
       if ('pinned_search_companion_migration_complete' in prefs.toolbar) {
         prefs.toolbar.pinned_search_companion_migration_complete = true
       }
+      // Chrome 146+ moved tab search to a tab-strip button controlled by
+      // tab_search.pinned_to_tabstrip; unpin it (right-click -> Unpin) so the
+      // magnifying glass never appears in environment windows.
+      if (!prefs.tab_search || typeof prefs.tab_search !== 'object') prefs.tab_search = {}
+      prefs.tab_search.pinned_to_tabstrip = false
+      prefs.tab_search.pinned_to_tabstrip_migration_complete = true
+      if ('is_right_aligned' in prefs.tab_search) prefs.tab_search.is_right_aligned = false
+      // Avoid the "Chromium didn't shut down correctly" restore bubble.
+      if (!prefs.profile || typeof prefs.profile !== 'object') prefs.profile = {}
+      prefs.profile.exit_type = 'Normal'
+      prefs.profile.exited_cleanly = true
     } catch (e) {
       // non-fatal
     }

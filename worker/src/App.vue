@@ -22,7 +22,7 @@
         <div class="grid">
           <div class="cell">
             <span class="k">Time Zone</span>
-            <span class="v">{{ geo.time_zone.name || '-' }}</span>
+            <span class="v">{{ (geo.time_zone && geo.time_zone.name) || '-' }}</span>
           </div>
           <div class="cell">
             <span class="k">Coordinates</span>
@@ -94,7 +94,7 @@ function normalizeIpResponse(res: any) {
   if (res.success === false) {
     throw new Error(res.message || 'IP 查询失败')
   }
-  if (res.country_code2 || res.country_name || (res.time_zone && res.time_zone.name)) {
+  if (res.country_code2 && res.country_name && res.time_zone && typeof res.time_zone === 'object') {
     return {
       ...res,
       languages: res.languages || ''
