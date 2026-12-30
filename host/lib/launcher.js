@@ -473,7 +473,14 @@ class Launcher extends EventEmitter {
       '--no-default-browser-check',
       '--disable-background-mode',
       '--disable-session-crashed-bubble',
-      '--disable-features=Translate,MediaRouter,OptimizationHints,TabSearch,TabSearchComboButton',
+      '--disable-features=Translate,MediaRouter,OptimizationHints,TabSearch,TabSearchComboButton,WebRtcHideLocalIpsWithMdns',
+      // Chromium's mDNS socket binds UDP 5353 on 0.0.0.0 for WebRTC host
+      // candidates. Windows Defender Firewall then pops its Security Alert
+      // (whose taskbar button looks like a magnifier) whenever a new browser
+      // executable runs, and the hidden alert persists after closing the
+      // environment. Disable the mDNS resolver and use the no-leak WebRTC IP
+      // policy instead (no local/LAN IP candidates sent to pages).
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
       // For Chrome for Testing: skips the "Chrome for Testing is only for
       // automated testing" infobar and the unsupported-command-line-flag
       // infobar. navigator.webdriver is cleared by our injected script.
