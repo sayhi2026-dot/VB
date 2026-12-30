@@ -316,9 +316,42 @@ class Launcher extends EventEmitter {
     this.dataDir = dataDir
     this.store = store
     this.running = new Map() // id -> { child, cdp, profileDir }
+    this.envLogs = new Map() // id -> [{ t, msg }]
     this.uiChild = null
     this.shuttingDown = false
     this.chromePath = null
+  }
+
+  logEnv(id, msg) {
+    const key = String(id)
+    if (!key) return
+    try {
+      const arr = this.envLogs.get(key) || []
+      arr.push({ t: Date.now(), msg: String(msg) })
+      if (arr.length > 200) arr.splice(0, arr.length - 200)
+      this.envLogs.set(key, arr)
+    } catch (e) {
+      // ignore
+    }
+    this.emit('log', `环境 ${key}：${msg}`)
+  }
+
+  getEnvLogs(id) {
+    const key = String(id)
+    const entry = this.running.get(key)
+    const logs = this.envLogs.get(key) || []
+    const info = {
+      id: key,
+      running: !!entry,
+      pid: entry && entry.child ? entry.child.pid || 0 : 0,
+      profileDir: entry ? entry.profileDir : '',
+      startedAt: entry ? entry.startedAt || 0 : 0,
+      cdpReadyAt: entry ? entry.cdpReadyAt || 0 : 0,
+      launchMs: entry && entry.startedAt && entry.cdpReadyAt ? entry.cdpReadyAt - entry.startedAt : 0,
+      lastExitAt: this.lastExitAt && this.lastExitAt[key] ? this.lastExitAt[key] : 0,
+      stderrTail: entry && entry.stderrTail ? entry.stderrTail.slice(-1200) : ''
+    }
+    return { info, logs }
   }
 
   chrome() {
@@ -461,15 +494,21 @@ class Launcher extends EventEmitter {
     if (this.running.has(id)) {
       return { alreadyRunning: true }
     }
+    this.logEnv(id, '开始启动环境')
     const profileDir = path.join(this.dataDir, 'profiles', `env-${id}`)
     const legacyMap = (this.store.state.migration && this.store.state.migration.profileMap) || {}
     if (!fs.existsSync(profileDir) && legacyMap[id]) {
       try {
         this.emit('log', `正在从原版复制环境 ${id} 的浏览器数据（只读源目录，跳过缓存）…`)
+        this.logEnv(id, '正在从原版复制浏览器数据（只读源目录，跳过缓存）')
         const copied = await copyLegacyProfileAsync(legacyMap[id], profileDir)
-        if (copied) this.emit('log', `已从原版复制环境 ${id} 的浏览器数据（只读源目录，未修改原数据）`)
+        if (copied) {
+          this.emit('log', `已从原版复制环境 ${id} 的浏览器数据（只读源目录，未修改原数据）`)
+          this.logEnv(id, '已从原版复制浏览器数据（只读源目录，未修改原数据）')
+        }
       } catch (e) {
         this.emit('log', `复制原版环境 ${id} 数据失败：${e.message}`)
+        this.logEnv(id, `复制原版数据失败：${e.message}`)
       }
     }
     fs.mkdirSync(profileDir, { recursive: true })
@@ -534,7 +573,7 @@ class Launcher extends EventEmitter {
     if (process.env.VB_BROWSER_HEADLESS === '1') args.push('--headless=new', '--disable-gpu')
 
     const child = spawn(this.chrome(), args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] })
-    const entry = { child, cdp: null, profileDir, env, cfg }
+    const entry = { child, cdp: null, profileDir, env, cfg, startedAt: Date.now(), cdpReadyAt: 0, stderrTail: '' }
     this.running.set(id, entry)
     this.emitState()
 
@@ -542,12 +581,17 @@ class Launcher extends EventEmitter {
     if (child.stderr) {
       child.stderr.on('data', d => {
         stderrTail = (stderrTail + d.toString()).slice(-3000)
+        entry.stderrTail = stderrTail
       })
     }
     child.on('error', err => {
       this.emit('log', `环境 ${id} 启动出错：${err.message}`)
+      this.logEnv(id, `启动出错：${err.message}`)
     })
     child.on('exit', () => {
+      if (!this.lastExitAt) this.lastExitAt = {}
+      this.lastExitAt[id] = Date.now()
+      this.logEnv(id, `环境进程已退出（退出码 ${child.exitCode}）`)
       if (this.running.get(id) === entry) {
         this.running.delete(id)
         if (entry.cdp) entry.cdp.close()
@@ -561,11 +605,15 @@ class Launcher extends EventEmitter {
       const cdp = new PipeCDP(child.stdio[3], child.stdio[4])
       await cdp.connect()
       entry.cdp = cdp
+      entry.cdpReadyAt = Date.now()
+      this.logEnv(id, `CDP 管道已连接（PID ${child.pid || 0}）`)
       await this._configureBrowser(cdp, entry, env.startUrl || env.__startUrl)
+      this.logEnv(id, `指纹与启动配置已应用，启动耗时 ${entry.cdpReadyAt - entry.startedAt} ms`)
       this.emitState()
       return { started: true }
     } catch (err) {
       this.emit('log', `环境 ${id} 启动失败：${err.message}`)
+      this.logEnv(id, `启动失败：${err.message}`)
       try {
         child.kill()
       } catch (e) {
@@ -766,6 +814,7 @@ class Launcher extends EventEmitter {
     const key = String(id)
     const entry = this.running.get(key)
     if (!entry) return false
+    this.logEnv(key, '正在关闭环境进程')
     // Remove from the running map before returning so getRuningBrowser is
     // consistent immediately (the child 'exit' event is asynchronous).
     this.running.delete(key)

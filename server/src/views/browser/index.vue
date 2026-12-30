@@ -336,7 +336,7 @@
       <el-table-column
         :label="$t('browser.actions')"
         align="center"
-        width="110"
+        width="172"
         fixed="right"
         class-name="small-padding fixed-width"
       >
@@ -345,6 +345,7 @@
             <el-button type="primary" size="mini" @click="handleUpdate(row)">
               {{ $t('browser.edit') }}
             </el-button>
+            <el-button size="mini" @click="openEnvLog(row)">日志</el-button>
             <el-button
               v-if="row.status != 'deleted'"
               type="danger"
@@ -1042,6 +1043,62 @@
       </span>
     </el-dialog>
 
+    <el-drawer title="环境启动日志" :visible.sync="envLogVisible" size="480px" @close="stopEnvLog">
+      <div class="env-log-wrap">
+        <div class="elog-head">
+          <div class="elog-row">
+            <span class="k">环境</span>
+            <span class="v">{{ (envLogRow && envLogRow.name) || '-' }} <span class="muted-id">ID {{ (envLogRow && envLogRow.id) || '-' }}</span></span>
+          </div>
+          <div class="elog-row">
+            <span class="k">运行状态</span>
+            <span class="v">
+              <el-tag :type="envLogData.info.running ? 'success' : 'info'" size="mini">
+                {{ envLogData.info.running ? '运行中' : '未运行' }}
+              </el-tag>
+            </span>
+          </div>
+          <div class="elog-row">
+            <span class="k">进程 PID</span>
+            <span class="v">{{ envLogData.info.pid || '-' }}</span>
+          </div>
+          <div class="elog-row">
+            <span class="k">CDP 管道</span>
+            <span class="v">{{ envLogData.info.cdpReadyAt ? '已连接' : '未连接' }}</span>
+          </div>
+          <div class="elog-row">
+            <span class="k">启动耗时</span>
+            <span class="v">{{ envLogData.info.launchMs ? envLogData.info.launchMs + ' ms' : '-' }}</span>
+          </div>
+          <div class="elog-row">
+            <span class="k">最近退出</span>
+            <span class="v">{{ envLogData.info.lastExitAt ? fmtLogTime(envLogData.info.lastExitAt) : '-' }}</span>
+          </div>
+          <div class="elog-row">
+            <span class="k">数据目录</span>
+            <span class="v mono small">{{ envLogData.info.profileDir || '-' }}</span>
+          </div>
+        </div>
+        <div class="elog-toolbar">
+          <span>本次控制台运行期间记录（最近 200 条，每 2.5 秒自动刷新）</span>
+          <el-button size="mini" icon="el-icon-refresh" @click="loadEnvLog">刷新</el-button>
+        </div>
+        <div class="elog-list">
+          <div v-for="(l, i) in envLogData.logs" :key="i" class="elog-item">
+            <span class="t">{{ fmtLogTime(l.t) }}</span>
+            <span class="m">{{ l.msg }}</span>
+          </div>
+          <div v-if="!envLogData.logs.length" class="elog-empty">
+            暂无日志。启动一次环境后会记录数据复制、CDP 连接、指纹配置与退出过程。
+          </div>
+        </div>
+        <div v-if="envLogData.info.stderrTail" class="elog-stderr">
+          <div class="k">进程 stderr（尾部）</div>
+          <pre>{{ envLogData.info.stderrTail }}</pre>
+        </div>
+      </div>
+    </el-drawer>
+
     <el-dialog title="快捷模块管理" :visible.sync="moduleDialogVisible" width="420px">
       <div class="sync-tip">勾选要在左侧快捷操作台显示的模块：</div>
       <el-checkbox-group v-model="moduleTemp">
@@ -1209,6 +1266,10 @@ export default {
       exportFormat: 'json',
       envCols: { id: true, group: true, proxy: true, os: false, note: true, created: true },
       envSort: { prop: null, order: null },
+      envLogVisible: false,
+      envLogRow: null,
+      envLogData: { info: {}, logs: [] },
+      envLogTimer: null,
       moduleOptions: [
         { key: 'sync', label: '同步器 · 宫格排列窗口' },
         { key: 'speed', label: '代理全测速' },
@@ -2280,6 +2341,44 @@ export default {
         localStorage.setItem('vb_env_cols', JSON.stringify(this.envCols))
       } catch (e) {
         // ignore
+      }
+    },
+    fmtLogTime(ts) {
+      if (!ts) return ''
+      const d = new Date(Number(ts))
+      if (isNaN(d.getTime())) return ''
+      const pad = n => String(n).padStart(2, '0')
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+    },
+    async loadEnvLog() {
+      if (!this.envLogRow) return
+      try {
+        const ret = await chromeSendTimeout('getEnvLogs', 5000, String(this.envLogRow.id))
+        const val = ret && ret.data !== undefined ? ret.data : ret
+        if (val && typeof val === 'object') {
+          this.envLogData = {
+            info: val.info || {},
+            logs: Array.isArray(val.logs) ? val.logs : []
+          }
+        }
+      } catch (e) {
+        // ignore polling errors
+      }
+    },
+    openEnvLog(row) {
+      this.envLogRow = row
+      this.envLogData = { info: {}, logs: [] }
+      this.envLogVisible = true
+      this.$nextTick(() => {
+        this.loadEnvLog()
+        this.stopEnvLog()
+        this.envLogTimer = setInterval(() => this.loadEnvLog(), 2500)
+      })
+    },
+    stopEnvLog() {
+      if (this.envLogTimer) {
+        clearInterval(this.envLogTimer)
+        this.envLogTimer = null
       }
     },
     onEnvSortChange({ prop, order }) {

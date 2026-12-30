@@ -25,7 +25,7 @@ const {
 } = require('./lib/extensions')
 
 const APP_ROOT = __dirname
-const HOST_VERSION = '0.15.0'
+const HOST_VERSION = '0.16.0'
 
 function parseArgs(argv) {
   const out = {}
@@ -295,6 +295,8 @@ async function main() {
     switch (name) {
       case 'getBrowserList':
         return { data: { users: store.browserList } }
+      case 'getEnvLogs':
+        return { data: launcher.getEnvLogs(params[0]) }
       case 'setBrowserList': {
         const payload = params[0]
         let users = null
