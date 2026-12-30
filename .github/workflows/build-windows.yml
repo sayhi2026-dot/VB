@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     env:
       npm_config_replace_registry_host: always
-      VB_VERSION: '0.6.1'
+      VB_VERSION: '0.7.0'
     steps:
       - uses: actions/checkout@v4
 
@@ -69,8 +69,13 @@ jobs:
           # magnifier icon must not appear on the taskbar).
           Copy-Item dist\VB\runtime\chrome-win64\chrome.exe dist\VB\runtime\chrome-win64\vb-browser.exe -Force
           Invoke-WebRequest -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile "rcedit-x64.exe"
-          & .\rcedit-x64.exe "dist\VB\runtime\chrome-win64\vb-browser.exe" --set-icon "dist\VB\electron\icon.ico"
+          & .\rcedit-x64.exe "dist\VB\runtime\chrome-win64\vb-browser.exe" --set-icon "dist\VB\electron\icon.ico" --set-version-string "ProductName" "VirtualBrowser" --set-version-string "FileDescription" "VirtualBrowser"
           if ($LASTEXITCODE -ne 0) { throw "rcedit failed to set VB browser icon" }
+          # Chromium also loads its window/taskbar icon from chrome.dll; patch
+          # it too so environment windows show the VB blue V rather than the
+          # Chrome icon.
+          & .\rcedit-x64.exe "dist\VB\runtime\chrome-win64\chrome.dll" --set-icon "dist\VB\electron\icon.ico" --set-version-string "ProductName" "VirtualBrowser" --set-version-string "FileDescription" "VirtualBrowser"
+          if ($LASTEXITCODE -ne 0) { Write-Host "rcedit chrome.dll icon warning: exit $LASTEXITCODE" }
           # Electron desktop shell for the control panel window (own taskbar
           # identity/icon, independent from environment Chromium windows).
           Invoke-WebRequest -Uri "https://github.com/electron/electron/releases/download/v33.2.0/electron-v33.2.0-win32-x64.zip" -OutFile "electron-win64.zip"

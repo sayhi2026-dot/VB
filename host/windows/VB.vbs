@@ -20,7 +20,19 @@ sh.CurrentDirectory = appDir
 cmd = "cmd.exe /c """"" & nodeExe & """ """ & serverJs & """ >> """ & logFile & """ 2>&1"""
 rc = sh.Run(cmd, 0, True)
 If rc <> 0 Then
-  MsgBox "VB failed to start (exit code " & rc & ")." & vbCrLf & _
-         "Check " & logFile & " for details." & vbCrLf & _
-         "The console port (17888) may already be in use.", 16, "VB"
+  tail = ""
+  On Error Resume Next
+  Set ts = fso.OpenTextFile(logFile, 1, False)
+  If Err.Number = 0 Then
+    content = ts.ReadAll
+    ts.Close
+    If Len(content) > 1400 Then content = Right(content, 1400)
+    tail = content
+  End If
+  Err.Clear
+  On Error GoTo 0
+  msg = "VB failed to start (exit code " & rc & ")." & vbCrLf & _
+        "Log: " & logFile
+  If Len(tail) > 0 Then msg = msg & vbCrLf & vbCrLf & tail
+  MsgBox msg, 16, "VB"
 End If

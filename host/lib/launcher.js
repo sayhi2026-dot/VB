@@ -5,7 +5,7 @@ const path = require('path')
 const os = require('os')
 const { spawn } = require('child_process')
 const { EventEmitter } = require('events')
-const { CDP } = require('./cdp')
+const { CDP, PipeCDP } = require('./cdp')
 const { copyLegacyProfileAsync } = require('./migration')
 const { extensionPathsForEnv } = require('./extensions')
 
@@ -364,6 +364,56 @@ class Launcher extends EventEmitter {
     }
   }
 
+  _launchElectronUi(electronExe, mainJs, url, attempt = 0) {
+    let child
+    const retryable = err =>
+      err && (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EAGAIN' || err.code === 'UNKNOWN')
+    const scheduleRetry = err => {
+      if (attempt < 5 && retryable(err) && !this.shuttingDown) {
+        const wait = 400 * (attempt + 1)
+        this.emit('log', `控制台启动被系统占用（${err.code}），${wait}ms 后重试（${attempt + 1}/5）…`)
+        setTimeout(() => {
+          if (this.shuttingDown) return
+          const next = this._launchElectronUi(electronExe, mainJs, url, attempt + 1)
+          if (next) this.uiChild = next
+        }, wait)
+        return null
+      }
+      this.emit('log', `控制台窗口启动失败：${(err && (err.message || err.code)) || err}`)
+      this.emit('ui-error', err)
+      this.emit('ui-exit', { code: 1, error: err })
+      return null
+    }
+    try {
+      child = spawn(electronExe, [mainJs, `--vb-url=${url}`], {
+        stdio: ['ignore', 'ignore', 'pipe'],
+        env: {
+          ...process.env,
+          VB_UI_URL: url,
+          VB_UI_DATA_DIR: path.join(this.dataDir, 'ui-window')
+        }
+      })
+    } catch (err) {
+      // Windows can throw spawn EBUSY right after a silent upgrade while the
+      // freshly copied electron.exe is still being scanned/locked.
+      return scheduleRetry(err)
+    }
+    this.uiChild = child
+    child.on('error', err => {
+      if (!child.pid) {
+        if (this.uiChild === child) this.uiChild = null
+        scheduleRetry(err)
+        return
+      }
+      this.emit('ui-error', err)
+    })
+    child.on('exit', code => {
+      if (this.uiChild === child) this.uiChild = null
+      if (!this.shuttingDown) this.emit('ui-exit', { code })
+    })
+    return child
+  }
+
   launchUi(url) {
     if (process.env.VB_NO_UI === '1') return null
     const electronExe = findElectron(this.appRoot)
@@ -371,25 +421,7 @@ class Launcher extends EventEmitter {
       // Real desktop window (own taskbar icon/identity), like the original
       // Virtual Browser Electron console; environment browsers stay separate.
       const mainJs = path.join(this.appRoot, 'electron', 'main.js')
-      const child = spawn(
-        electronExe,
-        [mainJs, `--vb-url=${url}`],
-        {
-          stdio: ['ignore', 'ignore', 'pipe'],
-          env: {
-            ...process.env,
-            VB_UI_URL: url,
-            VB_UI_DATA_DIR: path.join(this.dataDir, 'ui-window')
-          }
-        }
-      )
-      this.uiChild = child
-      child.on('exit', code => {
-        this.uiChild = null
-        this.emit('ui-exit', { code })
-      })
-      child.on('error', err => this.emit('ui-error', err))
-      return child
+      return this._launchElectronUi(electronExe, mainJs, url, 0)
     }
     const profileDir = path.join(this.dataDir, 'ui-profile')
     fs.mkdirSync(profileDir, { recursive: true })
@@ -446,7 +478,7 @@ class Launcher extends EventEmitter {
     const cfg = buildConfig(env, geo)
     const args = [
       ...this.baseArgs(profileDir),
-      '--remote-debugging-port=0',
+      '--remote-debugging-pipe',
       ...cfg.proxyArgs,
       `--window-size=${Math.min(cfg.screen.width, 1920)},${Math.min(cfg.screen.height, 1080)}`,
       `--lang=${cfg.primaryLang}`,
@@ -465,15 +497,8 @@ class Launcher extends EventEmitter {
       // ignore extension loading errors
     }
     if (process.env.VB_BROWSER_HEADLESS === '1') args.push('--headless=new', '--disable-gpu')
-    // A previous run leaves DevToolsActivePort behind with its old random port;
-    // remove it so this launch never connects to a stale (refused) endpoint.
-    try {
-      fs.rmSync(path.join(profileDir, 'DevToolsActivePort'), { force: true })
-    } catch (e) {
-      // ignore
-    }
 
-    const child = spawn(this.chrome(), args, { stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = spawn(this.chrome(), args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] })
     const entry = { child, cdp: null, profileDir, env, cfg }
     this.running.set(id, entry)
     this.emitState()
@@ -496,55 +521,10 @@ class Launcher extends EventEmitter {
     })
 
     try {
-      const portFile = path.join(profileDir, 'DevToolsActivePort')
-      let port = null
-      for (let i = 0; i < 200; i++) {
-        if (child.exitCode !== null) throw new Error(`浏览器进程提前退出：${stderrTail}`)
-        if (fs.existsSync(portFile)) {
-          const lines = fs.readFileSync(portFile, 'utf8').trim().split(/\r?\n/)
-          if (lines[0] && lines[1]) {
-            port = { port: lines[0], wsPath: lines[1] }
-            break
-          }
-        }
-        // Fallback: Chromium prints the DevTools endpoint to stderr as well.
-        // Some Windows setups do not flush DevToolsActivePort reliably.
-        const m = stderrTail.match(/DevTools listening on (ws:\/\/\S+)/)
-        if (m) {
-          port = { wsUrl: m[1] }
-          break
-        }
-        await sleep(100)
-      }
-      if (!port) throw new Error('等待浏览器调试端口超时' + (stderrTail ? '：' + stderrTail.slice(-400) : ''))
-
-      const wsUrl = port.wsUrl || `ws://127.0.0.1:${port.port}${port.wsPath}`
-      let cdp = null
-      let lastErr = null
-      for (let attempt = 0; attempt < 25; attempt++) {
-        if (child.exitCode !== null) {
-          throw new Error(`浏览器进程提前退出：${stderrTail.slice(-400)}`)
-        }
-        const candidate = new CDP(wsUrl)
-        try {
-          await candidate.connect()
-          cdp = candidate
-          break
-        } catch (e) {
-          lastErr = e
-          try {
-            candidate.close()
-          } catch (e2) {
-            // ignore
-          }
-          await sleep(200)
-        }
-      }
-      if (!cdp) {
-        throw new Error(
-          `连接浏览器调试端口失败：${(lastErr && lastErr.message) || lastErr || 'unknown'}`
-        )
-      }
+      // CDP over pipes: no local TCP listener (avoids Windows firewall prompt)
+      // and no DevToolsActivePort race. Chrome reads fd 3 / writes fd 4.
+      const cdp = new PipeCDP(child.stdio[3], child.stdio[4])
+      await cdp.connect()
       entry.cdp = cdp
       await this._configureBrowser(cdp, entry, env.startUrl || env.__startUrl)
       this.emitState()

@@ -87,8 +87,8 @@ function parseUtcOffsetHours(text: any): number {
   return m[1] === '-' ? -hours : hours
 }
 
-// Normalize both the ipwho.is response and the common ip-api style response
-// into the shape the UI expects.
+// Normalize ipwho.is / ip-api / ipapi.co / ipinfo.io style responses into the
+// shape the UI expects.
 function normalizeIpResponse(res: any) {
   if (!res || typeof res !== 'object') return null
   if (res.success === false) {
@@ -100,25 +100,58 @@ function normalizeIpResponse(res: any) {
       languages: res.languages || ''
     }
   }
-  if (res.country_code || res.timezone) {
-    const tz = res.timezone || {}
-    const code = String(res.country_code || '').toUpperCase()
+  const hasSecond = res.country_code || res.timezone || res.country || res.loc
+  if (hasSecond) {
+    const code = String(res.country_code || res.country_code2 || res.country || '').toUpperCase()
+    let tzName = ''
+    let offset = 0
+    if (typeof res.timezone === 'string') {
+      tzName = res.timezone
+    } else if (res.timezone && typeof res.timezone === 'object') {
+      tzName = res.timezone.id || res.timezone.name || ''
+      offset =
+        typeof res.timezone.offset === 'number'
+          ? res.timezone.offset / 3600
+          : parseUtcOffsetHours(res.timezone.utc)
+    } else if (res.time_zone && res.time_zone.name) {
+      tzName = res.time_zone.name
+      offset = Number(res.time_zone.offset_with_dst) || 0
+    }
+    if (!offset && (res.utc_offset || res.utc_offset_sec)) {
+      offset = res.utc_offset_sec
+        ? Number(res.utc_offset_sec) / 3600
+        : parseUtcOffsetHours(res.utc_offset)
+    }
+    let lat = res.latitude
+    let lon = res.longitude
+    if (
+      (lat === undefined || lon === undefined) &&
+      typeof res.loc === 'string' &&
+      res.loc.includes(',')
+    ) {
+      const parts = res.loc.split(',').map(Number)
+      lat = parts[0]
+      lon = parts[1]
+    }
+    const langs = Array.isArray(res.languages)
+      ? res.languages
+          .map((l: any) => l.code || l.name || '')
+          .filter(Boolean)
+          .join(',')
+      : res.languages || ''
     return {
       ip: res.ip || '',
-      country_name: res.country || '',
+      country_name: res.country_name || res.country || '',
       country_code2: code,
       city: res.city || '',
-      country_flag:
-        (res.flag && res.flag.img) ||
-        (code ? `https://flagcdn.com/w40/${code.toLowerCase()}.png` : ''),
+      country_flag: code ? `https://flagcdn.com/w40/${code.toLowerCase()}.png` : '',
       time_zone: {
-        name: tz.id || '',
-        offset_with_dst:
-          typeof tz.offset === 'number' ? tz.offset / 3600 : parseUtcOffsetHours(tz.utc)
+        name: tzName,
+        offset_with_dst: offset
       },
-      longitude: res.longitude,
-      latitude: res.latitude,
-      languages: typeof res.languages === 'string' ? res.languages : res.languages?.code || ''
+      longitude: lon,
+      latitude: lat,
+      languages: typeof langs === 'string' ? langs : ''
     }
   }
   return res
@@ -137,59 +170,63 @@ async function loadFingerprint() {
   }
 }
 
-async function loadIpGeo() {
-  let req: Response | null = null
-  const ac = new AbortController()
-  const timer = setTimeout(() => ac.abort(), 6000)
-  try {
-    req = await fetch(apiLink.value, { signal: ac.signal })
-  } catch (err) {
-    console.log(err)
-    networkErr.value = true
-  } finally {
-    clearTimeout(timer)
-  }
-  if (!req) {
-    fetching.value = false
-    return
-  }
+const FALLBACK_API_LINKS = ['https://ipwho.is/', 'https://ipapi.co/json/', 'https://ipinfo.io/json']
 
-  let raw: any
-  try {
-    raw = await req.json()
-  } catch (e) {
-    showLimitError.value = true
-    fetching.value = false
-    return
+async function loadIpGeo() {
+  const urls = []
+  if (apiLink.value) urls.push(apiLink.value)
+  for (const u of FALLBACK_API_LINKS) {
+    if (!urls.includes(u)) urls.push(u)
   }
-  if (
-    raw.code === -13 ||
-    (raw.msg && String(raw.msg).includes('limit')) ||
-    (raw.message && String(raw.message).includes('limit'))
-  ) {
-    showLimitError.value = true
-    fetching.value = false
-    return
-  }
-  let res: any
-  try {
-    res = normalizeIpResponse(raw)
-  } catch (err) {
-    showLimitError.value = true
-    fetching.value = false
-    return
+  networkErr.value = false
+  showLimitError.value = false
+  let res: any = null
+  let sawLimit = false
+  let sawNetwork = false
+  for (const url of urls) {
+    const ac = new AbortController()
+    const timer = setTimeout(() => ac.abort(), 5000)
+    try {
+      const req = await fetch(url, { signal: ac.signal })
+      if (!req.ok) throw new Error('HTTP ' + req.status)
+      const raw: any = await req.json()
+      if (
+        raw.code === -13 ||
+        raw.success === false ||
+        (raw.msg && String(raw.msg).includes('limit')) ||
+        (raw.message && String(raw.message).includes('limit'))
+      ) {
+        sawLimit = true
+        throw new Error((raw && (raw.message || raw.msg)) || 'limit')
+      }
+      const normalized = normalizeIpResponse(raw)
+      if (!normalized || !normalized.ip) throw new Error('IP 响应缺少地址')
+      res = normalized
+      break
+    } catch (err) {
+      sawNetwork = true
+    } finally {
+      clearTimeout(timer)
+    }
   }
   if (!res) {
+    if (sawLimit) showLimitError.value = true
+    else if (sawNetwork) networkErr.value = true
     fetching.value = false
     return
   }
   geo.value = res
   fetching.value = false
 
+  const langValue =
+    String(res.languages || '').split(',')[0] ||
+    (navigator.languages && navigator.languages[0]) ||
+    navigator.language ||
+    ''
   const ipGeo = {
     'time-zone': {
       zone: getZone(res.time_zone?.offset_with_dst || 0),
-      locale: String(res.languages || '').split(',')[0] || '',
+      locale: langValue,
       utc: res.time_zone?.name || ''
     },
     location: {
@@ -198,7 +235,7 @@ async function loadIpGeo() {
       precision: random.int(10, 5000)
     },
     'ua-language': {
-      value: String(res.languages || '').split(',')[0] || ''
+      value: langValue
     }
   }
 
