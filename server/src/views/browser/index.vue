@@ -255,12 +255,13 @@
           </span>
         </template>
       </el-table-column>
-      <el-table-column label="备注" min-width="110px" show-overflow-tooltip>
+      <el-table-column v-if="!compact" label="备注" min-width="110px" show-overflow-tooltip>
         <template slot-scope="{ row }">
           <span class="vb-note">{{ row.note || row.remark || '' }}</span>
         </template>
       </el-table-column>
       <el-table-column
+        v-if="!compact"
         :label="'创建时间'"
         sortable
         prop="timestamp"
@@ -273,7 +274,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column :label="$t('browser.launch')" class-name="status-col" width="108">
+      <el-table-column :label="$t('browser.launch')" class-name="status-col" width="108" fixed="right">
         <template slot-scope="{ row }">
           <el-button
             v-if="row.isRunning"
@@ -300,6 +301,7 @@
         :label="$t('browser.actions')"
         align="center"
         width="110"
+        fixed="right"
         class-name="small-padding fixed-width"
       >
         <template slot-scope="{ row, $index }">
@@ -1058,6 +1060,8 @@ export default {
       list: null,
       listLoading: true,
       favorites: {},
+      compact: typeof window !== 'undefined' ? window.innerWidth < 1150 : false,
+      runningIds: [],
       proxyList: [],
       gridLoading: false,
       allList: [],
@@ -1283,11 +1287,15 @@ export default {
   },
   beforeCreate() {
     window._updateState = runingIds => {
-      this.list = (this.list || []).map(item => {
-        item.isRunning = runingIds.includes(item.id.toString())
-        item.runLoading = false
+      const ids = (runingIds || []).map(String)
+      this.runningIds = ids
+      const apply = item => {
+        this.$set(item, 'isRunning', ids.includes(String(item.id)))
+        this.$set(item, 'runLoading', false)
         return item
-      })
+      }
+      this.list = (this.list || []).map(apply)
+      this.allList = (this.allList || []).map(apply)
     }
     window.updateLaunchError = (envId, message) => {
       ;(this.list || []).forEach(item => {
@@ -1351,7 +1359,7 @@ export default {
       return (this.GroupList || []).filter(g => g && g.name)
     },
     runningCount() {
-      return (this.allList || []).filter(x => x.isRunning).length
+      return (this.runningIds || []).length
     },
     favoriteCount() {
       return Object.keys(this.favorites || {}).length

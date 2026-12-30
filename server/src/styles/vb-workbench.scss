@@ -5,7 +5,7 @@
   gap: 14px;
 }
 .wb-side {
-  width: 232px;
+  width: 208px;
   flex: none;
   position: sticky;
   top: 70px;
@@ -139,9 +139,10 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
-    padding: 8px 4px;
-    font-size: 12px;
+    gap: 3px;
+    white-space: nowrap;
+    padding: 7px 2px;
+    font-size: 11px;
     border-radius: 6px;
     border: 1px solid var(--vb-border);
     background: var(--vb-card);
@@ -149,7 +150,7 @@
     cursor: pointer;
     transition: all 0.15s;
     i {
-      font-size: 14px;
+      font-size: 12px;
       &.blue { color: #2f6bf6; }
       &.green { color: #16a34a; }
       &.red { color: #ef4444; }
@@ -204,22 +205,22 @@
 }
 .wb-stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-  margin-bottom: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
 }
 .wb-stat {
   background: var(--vb-card);
   border: 1px solid var(--vb-border);
   border-radius: 10px;
-  padding: 12px 14px;
+  padding: 10px 11px;
   min-width: 0;
 }
 .wb-stat-top {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 11px;
   color: var(--vb-text-2);
   white-space: nowrap;
   overflow: hidden;
@@ -230,9 +231,9 @@
   border: 0;
   background: transparent;
   color: var(--vb-primary);
-  font-size: 11px;
+  font-size: 10px;
   cursor: pointer;
-  padding: 2px 4px;
+  padding: 1px 3px;
   border-radius: 4px;
   &:hover {
     background: var(--vb-primary-soft);
@@ -241,20 +242,21 @@
 .wb-stat-link {
   margin-left: auto;
   color: var(--vb-primary);
-  font-size: 11px;
+  font-size: 10px;
   cursor: pointer;
 }
 .wb-stat-val {
-  margin-top: 8px;
-  font-size: 24px;
+  margin-top: 6px;
+  font-size: 20px;
   font-weight: 700;
   color: var(--vb-text);
   line-height: 1.1;
+  white-space: nowrap;
   span {
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 400;
     color: var(--vb-text-3);
-    margin-left: 5px;
+    margin-left: 4px;
   }
   .wb-health {
     color: #16a34a;
@@ -376,7 +378,7 @@
   margin-left: 6px;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 900px) {
   .wb-stats { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 780px) {
