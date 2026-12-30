@@ -25,7 +25,7 @@ const {
 } = require('./lib/extensions')
 
 const APP_ROOT = __dirname
-const HOST_VERSION = '0.10.0'
+const HOST_VERSION = '0.11.0'
 
 function parseArgs(argv) {
   const out = {}
@@ -406,6 +406,30 @@ async function main() {
       }
       case 'setAutoStart': {
         return { data: await setAutoStart(!!params[0]) }
+      }
+      case 'getWindowMaterial': {
+        let v = 'none'
+        try {
+          const f = path.join(dataDir, 'ui-window', 'window-material.txt')
+          if (fs.existsSync(f)) {
+            const raw = fs.readFileSync(f, 'utf8').trim()
+            if (raw === 'mica' || raw === 'acrylic') v = raw
+          }
+        } catch (e) {
+          // ignore
+        }
+        return { data: v }
+      }
+      case 'setWindowMaterial': {
+        const v = ['none', 'mica', 'acrylic'].includes(params[0]) ? params[0] : 'none'
+        try {
+          const dir = path.join(dataDir, 'ui-window')
+          fs.mkdirSync(dir, { recursive: true })
+          fs.writeFileSync(path.join(dir, 'window-material.txt'), v === 'none' ? '' : v)
+        } catch (e) {
+          return { data: false }
+        }
+        return { data: true }
       }
       case 'getCloseAction': {
         let v = 'ask'

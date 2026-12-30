@@ -31,6 +31,21 @@ const iconPath = path.join(__dirname, 'icon.ico')
 let win = null
 let tray = null
 let quitting = false
+// Native Windows 11 backdrop material ('mica' | 'acrylic' | ''); configured
+// from settings and read at console startup.
+function readWindowMaterial() {
+  try {
+    const f = path.join(app.getPath('userData'), 'window-material.txt')
+    if (fs.existsSync(f)) {
+      const v = fs.readFileSync(f, 'utf8').trim()
+      if (v === 'mica' || v === 'acrylic') return v
+    }
+  } catch (e) {
+    // ignore
+  }
+  return ''
+}
+const windowMaterial = process.platform === 'win32' ? readWindowMaterial() : ''
 // 'minimize' = close button minimizes to tray; 'exit' = close button quits
 // the whole app (host + environment browsers); null = ask on every close.
 let closeAction = null
@@ -159,6 +174,7 @@ function createWindow() {
     backgroundColor: '#f5f6fa',
     title: 'Virtual Browser',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    ...(windowMaterial ? { backgroundMaterial: windowMaterial } : {}),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,

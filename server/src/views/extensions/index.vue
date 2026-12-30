@@ -170,7 +170,7 @@
       </div>
       <span slot="footer" class="dialog-footer">
         <el-button @click="detailVisible = false">关闭</el-button>
-        <el-button v-if="detailRow" type="primary" plain @click="openScope(detailRow); detailVisible = false">设置定向环境</el-button>
+        <el-button v-if="detailRow" type="primary" plain @click="openScopeFromDetail">设置定向环境</el-button>
       </span>
     </el-dialog>
   </div>
@@ -282,6 +282,12 @@ export default {
     openDetail(row) {
       this.detailRow = row
       this.detailVisible = true
+    },
+    openScopeFromDetail() {
+      if (!this.detailRow) return
+      const row = this.detailRow
+      this.detailVisible = false
+      this.openScope(row)
     },
     pickFile() {
       this.$refs.file && this.$refs.file.click()

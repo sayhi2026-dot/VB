@@ -168,7 +168,7 @@
         >
           <el-button class="filter-item">{{ $t('browser.import.import') }}</el-button>
         </el-upload>
-        <el-button class="filter-item" @click="onExport">
+        <el-button class="filter-item" @click="openExportDialog">
           {{ $t('browser.import.export') }}
         </el-button>
         <el-button class="filter-item vb-soft-btn" @click="showSettingsDialog">IP查询API设置</el-button>
@@ -944,6 +944,38 @@
       </span>
     </el-dialog>
 
+    <el-dialog title="导出环境" :visible.sync="exportVisible" width="520px">
+      <el-form label-width="92px" size="small">
+        <el-form-item label="导出范围">
+          <el-radio-group v-model="exportScope">
+            <el-radio-button label="selected" :disabled="selectedRows.length === 0">
+              选中环境 ({{ selectedRows.length }})
+            </el-radio-button>
+            <el-radio-button label="filtered">当前列表 ({{ list.length }})</el-radio-button>
+            <el-radio-button label="all">全部环境 ({{ allList.length }})</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="导出格式">
+          <el-radio-group v-model="exportFormat">
+            <el-radio-button label="json">JSON（完整配置，可重新导入）</el-radio-button>
+            <el-radio-button label="csv">CSV（清单表格）</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="预览">
+          <div class="export-preview">
+            将导出 <b>{{ exportRows.length }}</b> 个环境
+            <span v-if="exportFormat === 'json'">，包含全部指纹、代理、Cookie 等配置</span>
+            <span v-else>，列：序号、名称、分组、代理、操作系统、备注、创建时间</span>
+          </div>
+        </el-form-item>
+        <div class="sync-tip">JSON 可在环境列表工具栏「导入」中恢复；CSV 适合表格查看与团队交接。</div>
+      </el-form>
+      <span slot="footer" class="dialog-footer">
+        <el-button @click="exportVisible = false">取消</el-button>
+        <el-button type="primary" icon="el-icon-download" @click="doExportFile">导出下载</el-button>
+      </span>
+    </el-dialog>
+
     <el-dialog title="批量设置代理" :visible.sync="batchProxyVisible" width="480px">
       <el-form label-width="96px" size="small">
         <el-form-item label="代理模式">
@@ -1145,6 +1177,9 @@ export default {
       batchProxyId: '',
       batchNoteVisible: false,
       batchNoteText: '',
+      exportVisible: false,
+      exportScope: 'filtered',
+      exportFormat: 'json',
       moduleOptions: [
         { key: 'sync', label: '同步器 · 宫格排列窗口' },
         { key: 'speed', label: '代理全测速' },
@@ -1472,6 +1507,11 @@ export default {
       if (mode === 1) return '不使用代理'
       if (mode === 2) return `${p.protocol || 'HTTP'} ${p.host || ''}:${p.port || ''}`.trim()
       return '系统代理'
+    },
+    exportRows() {
+      if (this.exportScope === 'selected') return this.selectedRows || []
+      if (this.exportScope === 'all') return this.allList || []
+      return this.list || []
     },
     proxyHealth() {
       const arr = this.proxyList || []
@@ -2129,14 +2169,20 @@ export default {
         let json
         try {
           json = JSON.parse(jsonStr)
+          if (!Array.isArray(json) && json && Array.isArray(json.users)) json = json.users
+          if (!Array.isArray(json)) throw new Error('文件内容应为环境数组')
+          let okCount = 0
           for (let i = 0; i < json.length; i++) {
-            await addBrowser(json[i])
+            if (json[i] && typeof json[i] === 'object') {
+              await addBrowser(json[i])
+              okCount++
+            }
           }
 
           this.getList()
           this.$notify({
             title: this.$t('browser.success'),
-            message: `导入${json.length}条数据`,
+            message: `导入${okCount}条数据`,
             type: 'success',
             duration: 3000
           })
@@ -2152,21 +2198,66 @@ export default {
       reader.readAsText(file)
     },
     onExport() {
-      if (this.selectedRows.length === 0) {
-        this.$notify({
-          title: '错误提示',
-          message: '至少需要勾选一个环境',
-          type: 'warning',
-          duration: 2000
-        })
+      this.openExportDialog()
+    },
+    openExportDialog() {
+      if (this.selectedRows.length > 0) this.exportScope = 'selected'
+      else if (this.list.length > 0) this.exportScope = 'filtered'
+      else this.exportScope = 'all'
+      this.exportFormat = 'json'
+      this.exportVisible = true
+    },
+    csvCell(v) {
+      const s = v === undefined || v === null ? '' : String(v)
+      if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"'
+      return s
+    },
+    proxyLabel(row) {
+      const p = row.proxy || {}
+      const mode = Number(p.mode)
+      if (mode === 1) return '不使用代理'
+      if (mode === 2) return `${p.protocol || 'HTTP'} ${p.host || ''}:${p.port || ''}`
+      return '系统代理'
+    },
+    fmtTime(ts) {
+      if (!ts) return ''
+      const d = new Date(Number(ts))
+      if (isNaN(d.getTime())) return ''
+      const pad = n => String(n).padStart(2, '0')
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    },
+    doExportFile() {
+      const rows = this.exportRows || []
+      if (!rows.length) {
+        this.$message.warning('当前范围没有可导出的环境')
         return
       }
-      var currentDate = new Date().toISOString().replace(/[-:]/g, '')
-      var fileName = 'VB_' + currentDate + '.json'
-      var blob = new Blob([JSON.stringify(this.selectedRows, null, 2)], {
-        type: 'application/json;charset=utf-8'
-      })
-      saveAs(blob, fileName)
+      const now = new Date()
+      const pad = n => String(n).padStart(2, '0')
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+      if (this.exportFormat === 'csv') {
+        const headers = ['序号', '名称', '分组', '代理', '操作系统', '备注', '创建时间']
+        const lines = [headers.join(',')]
+        rows.forEach((row, i) => {
+          const cells = [
+            String(row.id !== undefined ? row.id : i + 1),
+            row.name || '',
+            row.group || '',
+            this.proxyLabel(row),
+            row.os || '',
+            row.note || row.remark || '',
+            this.fmtTime(row.timestamp)
+          ].map(this.csvCell)
+          lines.push(cells.join(','))
+        })
+        const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })
+        saveAs(blob, `VB_env_${stamp}.csv`)
+      } else {
+        const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json;charset=utf-8' })
+        saveAs(blob, `VB_env_${stamp}.json`)
+      }
+      this.exportVisible = false
+      this.$notify({ title: '导出成功', message: `已导出 ${rows.length} 个环境（${this.exportFormat.toUpperCase()}）`, type: 'success', duration: 2200 })
     },
     async checkProxy() {
       this.checkProxyState.checking = true

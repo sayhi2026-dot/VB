@@ -54,6 +54,14 @@
             <el-switch v-model="compact" @change="saveCompact" />
             <span class="inline-tip">缩小间距与表格行高，单屏显示更多环境</span>
           </el-form-item>
+          <el-form-item label="系统材质">
+            <el-select v-model="windowMaterial" size="small" style="width: 200px" @change="saveWindowMaterial">
+              <el-option label="标准窗口" value="none" />
+              <el-option label="Mica（Windows 11）" value="mica" />
+              <el-option label="亚克力（Windows 11）" value="acrylic" />
+            </el-select>
+            <span class="inline-tip">重启控制台后生效；Windows 10 自动回退为标准窗口</span>
+          </el-form-item>
           <el-form-item label="界面语言">
             <el-radio-group v-model="lang" @change="saveLang">
               <el-radio-button label="zh">简体中文</el-radio-button>
@@ -203,6 +211,7 @@ export default {
       ],
       surface: 'solid',
       compact: false,
+      windowMaterial: 'none',
       startupPage: 'worker',
       useSystemProxy: true,
       closeAction: 'ask',
@@ -262,6 +271,13 @@ export default {
       this.autoStart = (ret && ret.data !== undefined ? ret.data : ret) === true
     } catch (e) {
       this.autoStart = false
+    }
+    try {
+      const ret = await chromeSend('getWindowMaterial')
+      const val = ret && ret.data !== undefined ? ret.data : ret
+      if (['none', 'mica', 'acrylic'].includes(val)) this.windowMaterial = val
+    } catch (e) {
+      // ignore
     }
     try {
       const ret = await chromeSend('getCloseAction')
@@ -340,6 +356,14 @@ export default {
       try {
         await chromeSend('setCloseAction', v)
         this.$notify({ title: '已保存', message: '控制台关闭行为已更新', type: 'success', duration: 1800 })
+      } catch (e) {
+        this.$notify.error({ title: '保存失败', message: String((e && e.message) || e) })
+      }
+    },
+    async saveWindowMaterial(v) {
+      try {
+        await chromeSend('setWindowMaterial', v)
+        this.$notify({ title: '已保存', message: '窗口材质将在下次启动控制台时生效', type: 'success', duration: 2200 })
       } catch (e) {
         this.$notify.error({ title: '保存失败', message: String((e && e.message) || e) })
       }
