@@ -470,3 +470,21 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Hover launch button for environment groups */
+.wb-group {
+  position: relative;
+  .wb-group-play {
+    display: none;
+    color: var(--vb-primary);
+    font-size: 13px;
+    cursor: pointer;
+    padding: 0 2px;
+    &:hover {
+      transform: scale(1.15);
+    }
+  }
+  &:hover .wb-group-play {
+    display: inline-block;
+  }
+}

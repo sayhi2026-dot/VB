@@ -15,23 +15,27 @@
           :key="g.id"
           class="wb-group"
           :class="{ active: listQuery.group === g.name }"
+          :title="'点击筛选分组，点击右侧播放按钮启动整组'"
+          @dblclick="launchGroup(g.name)"
           @click="selectGroup(g.name)"
         >
           <span class="wb-dot" />
           <span class="wb-gname">{{ g.name }}</span>
+          <i class="el-icon-video-play wb-group-play" title="启动整组" @click.stop="launchGroup(g.name)" />
           <span class="wb-count">{{ groupCount(g.name) }}</span>
         </div>
-        <div class="wb-side-tip">点击分组筛选环境；支持到分组管理页维护</div>
+        <div class="wb-side-tip">点击分组筛选环境；悬停右侧 ▶ 可一键启动整组</div>
 
-        <div class="wb-side-title">快捷模块 <span class="wb-custom">自定义</span></div>
+        <div class="wb-side-title">快捷模块 <span class="wb-custom" @click="openModuleDialog">自定义</span></div>
         <div class="wb-quick-card">
           <div class="wb-quick-head">快捷操作台</div>
           <div class="wb-quick-grid">
-            <button @click="openSyncDialog"><i class="el-icon-menu blue" />同步器</button>
-            <button @click="testAllProxies"><i class="el-icon-lightning green" />全测速</button>
-            <button @click="dialogVisible = true"><i class="el-icon-circle-plus-outline" />批创建</button>
-            <button @click="closeAllEnvs"><i class="el-icon-switch-button red" />全关闭</button>
+            <button v-if="enabledModules.includes('sync')" @click="openSyncDialog"><i class="el-icon-menu blue" />同步器</button>
+            <button v-if="enabledModules.includes('speed')" @click="testAllProxies"><i class="el-icon-lightning green" />全测速</button>
+            <button v-if="enabledModules.includes('batch')" @click="dialogVisible = true"><i class="el-icon-circle-plus-outline" />批创建</button>
+            <button v-if="enabledModules.includes('close')" @click="closeAllEnvs"><i class="el-icon-switch-button red" />全关闭</button>
           </div>
+          <div v-if="enabledModules.length === 0" class="wb-empty-small">未启用快捷模块，点击「自定义」添加</div>
         </div>
         <div class="wb-quick-card recent">
           <div class="wb-quick-head"><i class="el-icon-time" /> 最近启动</div>
@@ -47,7 +51,7 @@
             <span class="wb-count">启动</span>
           </div>
         </div>
-        <div class="wb-add-module" @click="$router.push('/group')">+ 添加 / 管理模块</div>
+        <div class="wb-add-module" @click="openModuleDialog">+ 添加 / 管理模块</div>
       </div>
       <div class="wb-side-bottom">
         <div class="wb-sync-env">云同步环境 <b>0/{{ allList.length }}</b></div>
@@ -927,6 +931,19 @@
         <el-button type="primary" :loading="gridLoading" @click="confirmSyncDialog">启动并排列</el-button>
       </span>
     </el-dialog>
+
+    <el-dialog title="快捷模块管理" :visible.sync="moduleDialogVisible" width="420px">
+      <div class="sync-tip">勾选要在左侧快捷操作台显示的模块：</div>
+      <el-checkbox-group v-model="moduleTemp">
+        <el-checkbox v-for="m in moduleOptions" :key="m.key" :label="m.key" class="sync-env-item">
+          {{ m.label }}
+        </el-checkbox>
+      </el-checkbox-group>
+      <span slot="footer" class="dialog-footer">
+        <el-button @click="moduleDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveModules">保存</el-button>
+      </span>
+    </el-dialog>
     </section>
   </div>
 </template>
@@ -1069,6 +1086,15 @@ export default {
       list: null,
       listLoading: true,
       formTab: 'basic',
+      enabledModules: ['sync', 'speed', 'batch', 'close'],
+      moduleDialogVisible: false,
+      moduleTemp: [],
+      moduleOptions: [
+        { key: 'sync', label: '同步器 · 宫格排列窗口' },
+        { key: 'speed', label: '代理全测速' },
+        { key: 'batch', label: '批量创建环境' },
+        { key: 'close', label: '关闭全部环境' }
+      ],
       favorites: {},
       compact: typeof window !== 'undefined' ? window.innerWidth < 1150 : false,
       runningIds: [],
@@ -1353,6 +1379,15 @@ export default {
     }
     this.checkApiLinkSet()
     try {
+      const mods = JSON.parse(localStorage.getItem('vb_sidebar_modules') || 'null')
+      if (Array.isArray(mods)) {
+        const valid = mods.filter(k => ['sync', 'speed', 'batch', 'close'].includes(k))
+        this.enabledModules = valid
+      }
+    } catch (e) {
+      // ignore
+    }
+    try {
       const rec = JSON.parse(localStorage.getItem('vb_recent') || '[]')
       if (Array.isArray(rec)) this.recentList = rec
     } catch (e) {
@@ -1460,6 +1495,28 @@ export default {
     launchRecent(r) {
       const env = (this.allList || []).find(x => String(x.id) === String(r.id))
       if (env) this.handleLaunch(env)
+    },
+    openModuleDialog() {
+      this.moduleTemp = this.enabledModules.slice()
+      this.moduleDialogVisible = true
+    },
+    saveModules() {
+      this.enabledModules = this.moduleTemp.slice()
+      try {
+        localStorage.setItem('vb_sidebar_modules', JSON.stringify(this.enabledModules))
+      } catch (e) {
+        // ignore
+      }
+      this.moduleDialogVisible = false
+      this.$notify({ title: '已保存', message: '快捷模块设置已更新', type: 'success', duration: 1800 })
+    },
+    async launchGroup(name) {
+      const envs = (this.allList || []).filter(e => e.group === name)
+      if (!envs.length) {
+        this.$message.info(`分组「${name}」下暂无环境`)
+        return
+      }
+      await this.launchGridIds(envs.map(e => String(e.id)))
     },
     handleFilter() {
       this.listQuery.page = 1
