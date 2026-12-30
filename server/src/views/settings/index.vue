@@ -96,7 +96,8 @@
             <span class="inline-tip">{{ autoStart ? '登录 Windows 后自动启动控制台（可在托盘运行）' : '关闭：不写入启动项' }}</span>
           </el-form-item>
           <el-form-item label="系统代理">
-            <span class="inline-tip">环境默认继承系统代理；需要按环境独立代理，请在环境编辑或代理管理中配置。</span>
+            <el-switch v-model="useSystemProxy" @change="saveSystemProxy" />
+            <span class="inline-tip">开启：默认环境继承系统代理；关闭：默认环境直连（自定义代理仍生效）</span>
           </el-form-item>
           <el-form-item label="更新通道">
             <el-select v-model="updateChannel" size="small" style="width: 180px" @change="saveChannel">
@@ -203,6 +204,7 @@ export default {
       surface: 'solid',
       compact: false,
       startupPage: 'worker',
+      useSystemProxy: true,
       closeAction: 'ask',
       autoStart: false,
       savingAutoStart: false,
@@ -251,6 +253,7 @@ export default {
       const gd = await getGlobalData()
       this.apiLink = gd.apiLink || ''
       if (gd.startupPage === 'blank') this.startupPage = 'blank'
+      this.useSystemProxy = gd.useSystemProxy !== false
     } catch (e) {
       // ignore
     }
@@ -337,6 +340,15 @@ export default {
       try {
         await chromeSend('setCloseAction', v)
         this.$notify({ title: '已保存', message: '控制台关闭行为已更新', type: 'success', duration: 1800 })
+      } catch (e) {
+        this.$notify.error({ title: '保存失败', message: String((e && e.message) || e) })
+      }
+    },
+    async saveSystemProxy(v) {
+      this.useSystemProxy = !!v
+      try {
+        await setGlobalData('useSystemProxy', this.useSystemProxy)
+        this.$notify({ title: '已保存', message: v ? '默认环境将继承系统代理' : '默认环境将直连（自定义代理仍生效）', type: 'success', duration: 2000 })
       } catch (e) {
         this.$notify.error({ title: '保存失败', message: String((e && e.message) || e) })
       }

@@ -476,6 +476,16 @@ class Launcher extends EventEmitter {
     prepareProfile(profileDir)
 
     const cfg = buildConfig(env, geo)
+    try {
+      const gd = this.store.globalData || {}
+      if (gd.useSystemProxy === false && Number((env.proxy && env.proxy.mode) || 0) === 0) {
+        cfg.proxyArgs = ['--no-proxy-server']
+        cfg.proxyServer = ''
+        cfg.proxyAuth = null
+      }
+    } catch (e) {
+      // ignore
+    }
     const args = [
       ...this.baseArgs(profileDir),
       '--remote-debugging-pipe',

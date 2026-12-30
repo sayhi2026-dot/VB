@@ -31,6 +31,39 @@ function listExtensions(dataDir) {
   for (const name of fs.readdirSync(root)) {
     const m = readMeta(dataDir, name)
     if (!m) continue
+    let manifest = null
+    let fileCount = 0
+    let totalSize = 0
+    try {
+      const dir = path.join(root, name)
+      manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'))
+      const walk = d => {
+        for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+          const fp = path.join(d, ent.name)
+          if (ent.isDirectory()) walk(fp)
+          else {
+            fileCount++
+            try {
+              totalSize += fs.statSync(fp).size
+            } catch (e) {
+              // ignore
+            }
+          }
+        }
+      }
+      walk(dir)
+    } catch (e) {
+      manifest = null
+    }
+    const manifestPermissions = []
+    const perms = manifest && (manifest.permissions || manifest.optional_permissions)
+    if (Array.isArray(perms)) {
+      for (const p of perms) manifestPermissions.push(String(p))
+    }
+    const hostPerms = manifest && manifest.host_permissions
+    if (Array.isArray(hostPerms)) {
+      for (const h of hostPerms) manifestPermissions.push(String(h))
+    }
     out.push({
       id: m.id || name,
       name: m.name || name,
@@ -40,7 +73,11 @@ function listExtensions(dataDir) {
       scope: m.scope === 'envs' ? 'envs' : m.scope === 'disabled' ? 'disabled' : 'global',
       envs: Array.isArray(m.envs) ? m.envs.map(String) : [],
       createdAt: m.createdAt || 0,
-      size: m.size || 0
+      size: totalSize || m.size || 0,
+      manifestVersion: (manifest && manifest.manifest_version) || 3,
+      permissions: manifestPermissions.slice(0, 12),
+      fileCount,
+      homepageUrl: (manifest && (manifest.homepage_url || (manifest.action && manifest.action.default_popup) || '')) || ''
     })
   }
   out.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))

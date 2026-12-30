@@ -101,8 +101,20 @@
             <el-dropdown-item @click.native="handleBatchStart">
               {{ $t('browser.batchStart') }}
             </el-dropdown-item>
+            <el-dropdown-item @click.native="handleBatchStop">
+              批量停止所选
+            </el-dropdown-item>
             <el-dropdown-item @click.native="() => (dialogVisible = true)">
               {{ $t('browser.batchCreate') }}
+            </el-dropdown-item>
+            <el-dropdown-item @click.native="handleBatchClone">
+              克隆所选环境
+            </el-dropdown-item>
+            <el-dropdown-item @click.native="handleBatchSetProxy">
+              批量设置代理
+            </el-dropdown-item>
+            <el-dropdown-item @click.native="handleBatchSetNote">
+              批量修改备注
             </el-dropdown-item>
             <el-dropdown-item @click.native="handleBatchDelete">
               {{ $t('browser.batchDelete') }}
@@ -932,6 +944,45 @@
       </span>
     </el-dialog>
 
+    <el-dialog title="批量设置代理" :visible.sync="batchProxyVisible" width="480px">
+      <el-form label-width="96px" size="small">
+        <el-form-item label="代理模式">
+          <el-radio-group v-model="batchProxyMode">
+            <el-radio-button label="system">系统代理</el-radio-button>
+            <el-radio-button label="none">不使用代理</el-radio-button>
+            <el-radio-button label="library">代理库</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="batchProxyMode === 'library'" label="选择代理">
+          <el-select v-model="batchProxyId" filterable placeholder="选择已保存的代理" style="width: 100%">
+            <el-option
+              v-for="p in proxyList"
+              :key="p.id"
+              :label="(p.name || p.host) + ' · ' + p.protocol + ' ' + p.host + ':' + p.port"
+              :value="p.id"
+            />
+          </el-select>
+          <div v-if="proxyList.length === 0" class="sync-tip" style="margin-top: 6px">
+            代理库为空，请先到「代理」页添加。
+          </div>
+        </el-form-item>
+        <div class="sync-tip">将应用到已勾选的 {{ selectedRows.length }} 个环境。</div>
+      </el-form>
+      <span slot="footer" class="dialog-footer">
+        <el-button @click="batchProxyVisible = false">取消</el-button>
+        <el-button type="primary" @click="applyBatchProxy">应用</el-button>
+      </span>
+    </el-dialog>
+
+    <el-dialog title="批量修改备注" :visible.sync="batchNoteVisible" width="440px">
+      <el-input v-model="batchNoteText" type="textarea" :rows="3" placeholder="输入备注内容（留空可清空备注）" />
+      <div class="sync-tip" style="margin-top: 8px">将覆盖已勾选的 {{ selectedRows.length }} 个环境的备注。</div>
+      <span slot="footer" class="dialog-footer">
+        <el-button @click="batchNoteVisible = false">取消</el-button>
+        <el-button type="primary" @click="applyBatchNote">保存</el-button>
+      </span>
+    </el-dialog>
+
     <el-dialog title="快捷模块管理" :visible.sync="moduleDialogVisible" width="420px">
       <div class="sync-tip">勾选要在左侧快捷操作台显示的模块：</div>
       <el-checkbox-group v-model="moduleTemp">
@@ -1089,6 +1140,11 @@ export default {
       enabledModules: ['sync', 'speed', 'batch', 'close'],
       moduleDialogVisible: false,
       moduleTemp: [],
+      batchProxyVisible: false,
+      batchProxyMode: 'system',
+      batchProxyId: '',
+      batchNoteVisible: false,
+      batchNoteText: '',
       moduleOptions: [
         { key: 'sync', label: '同步器 · 宫格排列窗口' },
         { key: 'speed', label: '代理全测速' },
@@ -2410,6 +2466,103 @@ export default {
       this.selectedGroup = this.$t('group.default')
       this.currentEditingRow = null
       this.dialogBatchSetGroupVisible = true
+    },
+    requireSelection() {
+      if (this.selectedRows.length === 0) {
+        this.$notify({ title: '错误提示', message: '至少需要勾选一个环境', type: 'warning', duration: 2000 })
+        return false
+      }
+      return true
+    },
+    async handleBatchStop() {
+      if (!this.requireSelection()) return
+      const running = this.selectedRows.filter(r => (this.runningIds || []).includes(String(r.id)))
+      if (!running.length) {
+        this.$message.info('所选环境中没有正在运行的窗口')
+        return
+      }
+      for (const row of running) {
+        try {
+          await chromeSend('closeBrowser', String(row.id))
+        } catch (e) {
+          // ignore
+        }
+      }
+      await updateRuningState()
+      await this.getList()
+      this.$notify({ title: '已停止', message: `已关闭 ${running.length} 个环境窗口`, type: 'success', duration: 2000 })
+    },
+    async handleBatchClone() {
+      if (!this.requireSelection()) return
+      let count = 0
+      for (const row of this.selectedRows) {
+        try {
+          const copy = JSON.parse(JSON.stringify(row))
+          delete copy.id
+          delete copy.isRunning
+          delete copy.runLoading
+          copy.name = `${row.name || '环境'} 副本`
+          copy.timestamp = Date.now()
+          await addBrowser(copy, this.$t('browser.browser'))
+          count++
+        } catch (e) {
+          console.error('clone failed', e)
+        }
+      }
+      await this.getList()
+      this.$notify({ title: '克隆完成', message: `已克隆 ${count} 个环境`, type: 'success', duration: 2200 })
+    },
+    handleBatchSetProxy() {
+      if (!this.requireSelection()) return
+      this.batchProxyMode = 'system'
+      this.batchProxyId = ''
+      this.batchProxyVisible = true
+    },
+    async applyBatchProxy() {
+      let proxyData
+      if (this.batchProxyMode === 'none') {
+        proxyData = { ...(this.form.proxy || {}), mode: 1 }
+      } else if (this.batchProxyMode === 'library') {
+        const p = (this.proxyList || []).find(x => x.id === this.batchProxyId)
+        if (!p) {
+          this.$message.warning('请选择代理库中的代理')
+          return
+        }
+        proxyData = {
+          ...(this.form.proxy || {}),
+          mode: 2,
+          protocol: String(p.protocol || 'HTTP').toUpperCase(),
+          host: p.host || '',
+          port: String(p.port || ''),
+          user: p.user || '',
+          pass: p.pass || ''
+        }
+      } else {
+        proxyData = { ...(this.form.proxy || {}), mode: 0 }
+      }
+      for (const row of this.selectedRows) {
+        row.proxy = { ...(row.proxy || {}), ...proxyData }
+        await updateBrowser(row)
+      }
+      this.batchProxyVisible = false
+      await this.getList()
+      this.$notify({ title: '已更新', message: `已为 ${this.selectedRows.length} 个环境设置代理`, type: 'success', duration: 2200 })
+    },
+    handleBatchSetNote() {
+      if (!this.requireSelection()) return
+      this.batchNoteText = ''
+      this.batchNoteVisible = true
+    },
+    async applyBatchNote() {
+      const val = String(this.batchNoteText || '').trim()
+      for (const row of this.selectedRows) {
+        row.note = val
+        row.remark = val
+        await updateBrowser(row)
+      }
+      this.batchNoteVisible = false
+      await this.getList()
+      this.$notify({ title: '已保存', message: `已更新 ${this.selectedRows.length} 个环境的备注`, type: 'success', duration: 2000 })
     },
     async applyBatchSetGroup() {
       if (!this.selectedGroup) {
