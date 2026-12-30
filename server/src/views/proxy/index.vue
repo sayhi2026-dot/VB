@@ -28,7 +28,6 @@
               v-model="keyword"
               clearable
               size="small"
-              prefix-icon="el-icon-search"
               placeholder="搜索名称、地址、来源、备注…"
               style="width: 220px"
             />

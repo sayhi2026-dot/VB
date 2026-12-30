@@ -26,7 +26,6 @@
             class="search-input"
             size="small"
             clearable
-            prefix-icon="el-icon-search"
             placeholder="搜索扩展名称、描述、权限或 ID…"
             style="width: 280px"
           />

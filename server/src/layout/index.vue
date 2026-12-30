@@ -4,7 +4,7 @@
       <div class="vb-brand">
         <span class="vb-logo-mark">V</span>
         <span class="vb-brand-name">VirtualBrowser</span>
-        <span class="vb-version">0.17.0</span>
+        <span class="vb-version">0.18.0</span>
       </div>
 
       <nav class="vb-tabs">
@@ -20,10 +20,6 @@
       </nav>
 
       <div class="vb-tools">
-        <button class="vb-kb" title="搜索环境或命令（Ctrl+K）" @click="openPalette">
-          <i class="el-icon-search" />
-          <span class="vb-kb-label">Ctrl K</span>
-        </button>
         <button class="vb-icon-btn" title="通知">
           <i class="el-icon-bell" />
         </button>

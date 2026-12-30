@@ -159,7 +159,7 @@ function proxyArgsFor(env) {
   const port = String(proxy.port || '').trim()
   const server = `${scheme}://${host}${port ? ':' + port : ''}`
   out.server = server
-  out.args.push(`--proxy-server=${server}`, '--proxy-bypass-list=<-loopback>')
+  out.args.push(`--proxy-server=${server}`, '--proxy-bypass-list=localhost;127.0.0.1;[::1]')
   if (proxy.user) {
     out.auth = { username: String(proxy.user), password: String(proxy.pass || '') }
   }

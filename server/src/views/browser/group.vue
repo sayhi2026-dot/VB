@@ -19,7 +19,7 @@
           class="filter-item"
           @keyup.enter.native="handleFilter"
         />
-        <el-button v-waves class="filter-item" icon="el-icon-search" @click="handleFilter">
+        <el-button v-waves class="filter-item" @click="handleFilter">
           {{ $t('browser.search') }}
         </el-button>
       </div>

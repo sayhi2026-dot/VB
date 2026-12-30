@@ -156,7 +156,7 @@
           clearable
           @keyup.enter.native="handleFilter"
         />
-        <el-button v-waves class="filter-item" icon="el-icon-search" @click="handleFilter">
+        <el-button v-waves class="filter-item" @click="handleFilter">
           {{ $t('browser.search') }}
         </el-button>
         <el-upload
@@ -1516,6 +1516,21 @@ export default {
       deep: true
     }
   },
+  beforeDestroy() {
+    this.stopStateStream()
+    if (this._statePoll) {
+      clearInterval(this._statePoll)
+      this._statePoll = null
+    }
+    if (this._onFocusRefresh) {
+      window.removeEventListener('focus', this._onFocusRefresh)
+      this._onFocusRefresh = null
+    }
+    if (this._onVisRefresh) {
+      document.removeEventListener('visibilitychange', this._onVisRefresh)
+      this._onVisRefresh = null
+    }
+  },
   beforeCreate() {
     window._updateState = runingIds => {
       const ids = (runingIds || []).map(String)
@@ -1541,6 +1556,16 @@ export default {
   },
   async created() {
     await this.getList()
+    this.startStateStream()
+    this._onFocusRefresh = () => updateRuningState()
+    window.addEventListener('focus', this._onFocusRefresh)
+    this._onVisRefresh = () => {
+      if (!document.hidden) updateRuningState()
+    }
+    document.addEventListener('visibilitychange', this._onVisRefresh)
+    this._statePoll = setInterval(() => {
+      if (!document.hidden) updateRuningState()
+    }, 10000)
 
     this.$watch(
       () => this.form['ua-language'].language,
@@ -1659,6 +1684,56 @@ export default {
     }
   },
   methods: {
+    startStateStream() {
+      if (typeof EventSource === 'undefined') return
+      const token = (window.__VB__ && window.__VB__.token) || ''
+      if (!token) return
+      this.stopStateStream()
+      try {
+        const es = new EventSource('/api/events?token=' + encodeURIComponent(token))
+        this._stateStream = es
+        es.onmessage = ev => {
+          try {
+            const data = JSON.parse(ev.data)
+            if (!data) return
+            if (Array.isArray(data.running) && typeof window._updateState === 'function') {
+              window._updateState(data.running)
+            }
+            if (data.type === 'launch-error' && typeof window.updateLaunchError === 'function') {
+              window.updateLaunchError(data.envId, data.error)
+            }
+          } catch (e) {
+            // ignore malformed SSE payload
+          }
+        }
+        es.onerror = () => {
+          try {
+            es.close()
+          } catch (e) {
+            // ignore
+          }
+          if (this._stateStream === es) this._stateStream = null
+          if (this._stateRetry) clearTimeout(this._stateRetry)
+          this._stateRetry = setTimeout(() => this.startStateStream(), 3000)
+        }
+      } catch (e) {
+        // EventSource unavailable; polling fallback still runs
+      }
+    },
+    stopStateStream() {
+      if (this._stateRetry) {
+        clearTimeout(this._stateRetry)
+        this._stateRetry = null
+      }
+      if (this._stateStream) {
+        try {
+          this._stateStream.close()
+        } catch (e) {
+          // ignore
+        }
+        this._stateStream = null
+      }
+    },
     async getList() {
       this.listLoading = true
       this.list = await getBrowserList()
@@ -2269,6 +2344,7 @@ export default {
       row.runLoading = true
       try {
         await chromeSend('closeBrowser', row.id.toString())
+        await updateRuningState()
       } catch (e) {
         row.runLoading = false
         this.$notify.error({ title: '关闭失败', message: String((e && e.message) || e), duration: 6000 })
