@@ -5,6 +5,10 @@ const { app, BrowserWindow, shell, dialog, Tray, Menu, nativeImage } = require('
 const path = require('path')
 const fs = require('fs')
 
+// The console UI is served locally by the VB host; never serve a cached
+// app.js from an older installed version after an upgrade.
+app.commandLine.appendSwitch('disable-http-cache')
+
 const argUrl = process.argv.find(a => a.startsWith('--vb-url='))
 const url = process.env.VB_UI_URL || (argUrl ? argUrl.slice('--vb-url='.length) : '')
 if (process.env.VB_UI_DATA_DIR) {

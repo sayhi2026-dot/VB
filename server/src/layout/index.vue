@@ -4,7 +4,7 @@
       <div class="vb-brand">
         <span class="vb-logo-mark">V</span>
         <span class="vb-brand-name">VirtualBrowser</span>
-        <span class="vb-version">0.7.0</span>
+        <span class="vb-version">0.7.1</span>
       </div>
 
       <nav class="vb-tabs">
