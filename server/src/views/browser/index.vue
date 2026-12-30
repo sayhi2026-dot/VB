@@ -511,7 +511,11 @@
               </el-timeline-item>
               <el-timeline-item v-show="formTab === 'advanced'">
                 <h3>{{ $t('browser.advanced') }}</h3>
+                <div class="adv-jump">
+                  <span v-for="s in advSections" :key="s.id" @click="scrollToAdv(s.id)">{{ s.label }}</span>
+                </div>
                 <div>
+                  <div id="adv-fp" class="adv-anchor" />
                   <el-form-item :label="$t('browser.ua')">
                     <el-radio-group v-model="form.ua.mode">
                       <el-radio-button :label="0">{{ $t('browser.default') }}</el-radio-button>
@@ -629,6 +633,7 @@
                       <el-option v-for="(item, i) in TimeZones" :key="i" :value="item.text" />
                     </el-select>
                   </el-form-item>
+                  <div id="adv-privacy" class="adv-anchor" />
                   <el-form-item :label="$t('browser.webrtc')">
                     <el-radio-group v-model="form.webrtc.mode">
                       <el-radio-button :label="0">{{ $t('browser.replace') }}</el-radio-button>
@@ -662,6 +667,7 @@
                       </div>
                     </div>
                   </el-form-item>
+                  <div id="adv-device" class="adv-anchor" />
                   <el-form-item :label="$t('browser.screen')">
                     <el-radio-group v-model="form.screen.mode">
                       <el-radio-button :label="0">{{ $t('browser.system_match') }}</el-radio-button>
@@ -689,6 +695,7 @@
                       <el-radio-button :label="1">{{ $t('browser.random_match') }}</el-radio-button>
                     </el-radio-group>
                   </el-form-item>
+                  <div id="adv-graphic" class="adv-anchor" />
                   <el-form-item :label="$t('browser.canvas')">
                     <el-radio-group v-model="form.canvas.mode">
                       <el-radio-button :label="0">{{ $t('browser.default') }}</el-radio-button>
@@ -1186,6 +1193,12 @@ export default {
         { key: 'batch', label: '批量创建环境' },
         { key: 'close', label: '关闭全部环境' }
       ],
+      advSections: [
+        { id: 'adv-fp', label: '基础指纹' },
+        { id: 'adv-privacy', label: '隐私与网络' },
+        { id: 'adv-device', label: '设备与硬件' },
+        { id: 'adv-graphic', label: '图形与媒体' }
+      ],
       favorites: {},
       compact: typeof window !== 'undefined' ? window.innerWidth < 1150 : false,
       runningIds: [],
@@ -1595,6 +1608,10 @@ export default {
     openModuleDialog() {
       this.moduleTemp = this.enabledModules.slice()
       this.moduleDialogVisible = true
+    },
+    scrollToAdv(id) {
+      const el = document.getElementById(id)
+      if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
     },
     saveModules() {
       this.enabledModules = this.moduleTemp.slice()

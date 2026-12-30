@@ -161,6 +161,33 @@
           </div>
 
           <div class="card res-card">
+            <div class="res-card-head">
+              <div class="rc-title">代理提取 API</div>
+              <el-button size="mini" type="primary" plain @click="openResourceDialog">新增 API 资源</el-button>
+            </div>
+            <div v-if="resources.length === 0" class="muted res-empty">
+              还没有代理提取资源。添加供应商的提取链接，即可一键把提取到的代理加入代理池。
+            </div>
+            <div v-for="r in resources" :key="r.id" class="api-res-row">
+              <div class="ar-main">
+                <div class="ar-name">
+                  {{ r.name }}
+                  <span class="proxy-proto" :class="String(r.protocol || 'HTTP').toLowerCase()">{{ r.protocol }}</span>
+                </div>
+                <div class="ar-url">{{ r.url }}</div>
+                <div v-if="r.lastExtract" class="ar-last">上次提取：{{ fmtDateTime(r.lastExtract) }}</div>
+              </div>
+              <div class="ar-actions">
+                <el-button size="mini" type="primary" :loading="extractingId === r.id" @click="extractResource(r)">
+                  立即提取
+                </el-button>
+                <el-button size="mini" @click="openEditResource(r)">编辑</el-button>
+                <el-button size="mini" type="danger" @click="removeResource(r)">删除</el-button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card res-card">
             <div class="rc-title">导入格式说明</div>
             <ul class="res-doc">
               <li><code>host:port</code> — 默认 HTTP 代理</li>
@@ -173,6 +200,33 @@
         </div>
       </el-tab-pane>
     </el-tabs>
+
+    <el-dialog
+      :title="editingResourceId ? '编辑代理提取 API' : '新增代理提取 API'"
+      :visible.sync="resourceDialogVisible"
+      width="520px"
+    >
+      <el-form :model="resourceForm" label-width="88px" size="small">
+        <el-form-item label="名称" required>
+          <el-input v-model="resourceForm.name" placeholder="例如：供应商A-美国住宅" />
+        </el-form-item>
+        <el-form-item label="提取链接" required>
+          <el-input v-model="resourceForm.url" type="textarea" :rows="3" placeholder="https://api.example.com/get?num=10&format=text" />
+        </el-form-item>
+        <el-form-item label="协议">
+          <el-radio-group v-model="resourceForm.protocol">
+            <el-radio-button label="HTTP" />
+            <el-radio-button label="HTTPS" />
+            <el-radio-button label="SOCKS5" />
+          </el-radio-group>
+        </el-form-item>
+        <div class="sync-tip">提取到的代理会加入代理池，来源标记为该资源名称；单次最多解析 500 条。</div>
+      </el-form>
+      <span slot="footer" class="dialog-footer">
+        <el-button @click="resourceDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveResource">保存</el-button>
+      </span>
+    </el-dialog>
 
     <el-dialog
       :title="editingId ? '编辑代理' : '新增代理'"
@@ -265,6 +319,11 @@ export default {
       selectedRows: [],
       batchTesting: false,
       dialogVisible: false,
+      resourceDialogVisible: false,
+      editingResourceId: null,
+      resourceForm: { name: '', url: '', protocol: 'HTTP' },
+      resources: [],
+      extractingId: '',
       importVisible: false,
       importText: '',
       editingId: null,
@@ -369,6 +428,15 @@ export default {
           }
         }
         this.list = (Array.isArray(arr) ? arr : []).map(p => this.normalize(p))
+        let res = gd.proxyResources
+        if (typeof res === 'string') {
+          try {
+            res = JSON.parse(res)
+          } catch (e) {
+            res = []
+          }
+        }
+        this.resources = Array.isArray(res) ? res.map(r => ({ ...r })) : []
       } catch (e) {
         this.list = []
       }
@@ -593,6 +661,98 @@ export default {
     openImport() {
       this.importText = ''
       this.importVisible = true
+    },
+    fmtDateTime(ts) {
+      if (!ts) return ''
+      const d = new Date(Number(ts))
+      if (isNaN(d.getTime())) return ''
+      const pad = n => String(n).padStart(2, '0')
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    },
+    async persistResources() {
+      const clean = this.resources.map(r => ({
+        id: r.id,
+        name: r.name || '',
+        url: r.url || '',
+        protocol: String(r.protocol || 'HTTP').toUpperCase(),
+        lastExtract: r.lastExtract || 0
+      }))
+      await setGlobalData('proxyResources', clean)
+    },
+    openResourceDialog() {
+      this.editingResourceId = null
+      this.resourceForm = { name: '', url: '', protocol: 'HTTP' }
+      this.resourceDialogVisible = true
+    },
+    openEditResource(r) {
+      this.editingResourceId = r.id
+      this.resourceForm = { name: r.name || '', url: r.url || '', protocol: r.protocol || 'HTTP' }
+      this.resourceDialogVisible = true
+    },
+    async saveResource() {
+      const name = String(this.resourceForm.name || '').trim()
+      const url = String(this.resourceForm.url || '').trim()
+      if (!name || !url) {
+        this.$message.warning('请填写名称和提取链接')
+        return
+      }
+      if (!/^https?:\/\//i.test(url)) {
+        this.$message.warning('提取链接必须以 http:// 或 https:// 开头')
+        return
+      }
+      const item = { name, url, protocol: (this.resourceForm.protocol || 'HTTP').toUpperCase() }
+      if (this.editingResourceId) {
+        const idx = this.resources.findIndex(r => r.id === this.editingResourceId)
+        if (idx >= 0) this.resources.splice(idx, 1, { ...this.resources[idx], ...item })
+      } else {
+        this.resources.unshift({ id: 'res_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), lastExtract: 0, ...item })
+      }
+      await this.persistResources()
+      this.resourceDialogVisible = false
+      this.$notify({ title: '已保存', message: '代理提取资源已保存', type: 'success', duration: 1800 })
+    },
+    async removeResource(r) {
+      try {
+        await this.$confirm(`确定删除提取资源「${r.name}」吗？`, '提示', { type: 'warning' })
+      } catch (e) {
+        return
+      }
+      this.resources = this.resources.filter(x => x.id !== r.id)
+      await this.persistResources()
+    },
+    async extractResource(r) {
+      if (this.extractingId) return
+      this.extractingId = r.id
+      try {
+        const ret = await chromeSendTimeout('fetchProxyApi', 15000, r.url)
+        const text = ret && ret.data !== undefined ? ret.data : ret
+        const rawLines = String(text || '')
+          .split(/[\r\n;]+/)
+          .map(s => s.trim())
+          .filter(Boolean)
+        if (rawLines.length > 500) rawLines.length = 500
+        const added = []
+        for (const line of rawLines) {
+          const p = this.parseLine(line, added.length)
+          if (p) {
+            p.source = r.name || 'API 提取'
+            if (r.protocol) p.protocol = String(r.protocol).toUpperCase()
+            added.push(p)
+          }
+        }
+        if (!added.length) {
+          this.$notify({ title: '提取结果为空', message: '接口返回内容中没有可解析的代理，请检查返回格式', type: 'warning', duration: 3000 })
+        } else {
+          this.list = added.concat(this.list)
+          await this.persist()
+          this.$set(r, 'lastExtract', Date.now())
+          await this.persistResources()
+          this.$notify({ title: '提取成功', message: `已从「${r.name}」导入 ${added.length} 个代理`, type: 'success', duration: 2500 })
+        }
+      } catch (e) {
+        this.$notify.error({ title: '提取失败', message: String((e && e.message) || e), duration: 4000 })
+      }
+      this.extractingId = ''
     },
     parseLine(line, index) {
       let text = line.trim()

@@ -25,7 +25,7 @@ const {
 } = require('./lib/extensions')
 
 const APP_ROOT = __dirname
-const HOST_VERSION = '0.11.0'
+const HOST_VERSION = '0.12.0'
 
 function parseArgs(argv) {
   const out = {}
@@ -406,6 +406,21 @@ async function main() {
       }
       case 'setAutoStart': {
         return { data: await setAutoStart(!!params[0]) }
+      }
+      case 'fetchProxyApi': {
+        const url = String(params[0] || '').trim()
+        if (!/^https?:\/\//i.test(url)) throw new Error('代理提取链接必须以 http:// 或 https:// 开头')
+        const ac = new AbortController()
+        const timer = setTimeout(() => ac.abort(), 12000)
+        try {
+          const resp = await fetch(url, { signal: ac.signal, redirect: 'follow' })
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+          const text = await resp.text()
+          if (text.length > 2 * 1024 * 1024) throw new Error('响应内容过大')
+          return { data: text }
+        } finally {
+          clearTimeout(timer)
+        }
       }
       case 'getWindowMaterial': {
         let v = 'none'

@@ -488,3 +488,84 @@
     display: inline-block;
   }
 }
+
+/* Advanced settings anchors & jump bar */
+.adv-jump {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 0 8px;
+  background: var(--vb-card);
+  span {
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--vb-text-2);
+    cursor: pointer;
+    &:hover {
+      background: var(--vb-primary-soft);
+      color: var(--vb-primary);
+    }
+  }
+}
+.adv-anchor {
+  height: 0;
+  scroll-margin-top: 10px;
+}
+
+/* Proxy resource extraction API cards */
+.res-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  .rc-title {
+    margin-bottom: 0;
+  }
+}
+.api-res-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--vb-border);
+  flex-wrap: wrap;
+  &:first-of-type {
+    border-top: 0;
+  }
+}
+.ar-main {
+  min-width: 0;
+  flex: 1;
+}
+.ar-name {
+  font-size: 13px;
+  color: var(--vb-text);
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ar-url {
+  font-size: 11px;
+  color: var(--vb-text-3);
+  margin-top: 3px;
+  word-break: break-all;
+  max-width: 520px;
+}
+.ar-last {
+  font-size: 11px;
+  color: var(--vb-text-3);
+  margin-top: 2px;
+}
+.ar-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
