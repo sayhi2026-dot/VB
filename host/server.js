@@ -24,7 +24,7 @@ const {
 } = require('./lib/extensions')
 
 const APP_ROOT = __dirname
-const HOST_VERSION = '0.7.1'
+const HOST_VERSION = '0.7.2'
 
 function parseArgs(argv) {
   const out = {}

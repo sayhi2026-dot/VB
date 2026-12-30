@@ -17,7 +17,7 @@ If Not fso.FolderExists(dataDir) Then fso.CreateFolder(dataDir) End If
 logFile = fso.BuildPath(dataDir, "host.log")
 
 sh.CurrentDirectory = appDir
-cmd = "cmd.exe /c """"" & nodeExe & """ """ & serverJs & """ >> """ & logFile & """ 2>&1"""
+cmd = "cmd.exe /c """"" & nodeExe & """ """ & serverJs & """ > """ & logFile & """ 2>&1"""
 rc = sh.Run(cmd, 0, True)
 If rc <> 0 Then
   tail = ""
