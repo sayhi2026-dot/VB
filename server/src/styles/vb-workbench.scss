@@ -569,3 +569,30 @@
   gap: 6px;
   flex-shrink: 0;
 }
+
+/* Environment table column settings & OS tag */
+.vb-os-tag {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--vb-text-2);
+  white-space: nowrap;
+}
+.col-setting-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--vb-text);
+  margin-bottom: 6px;
+}
+.col-setting-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  .el-checkbox {
+    margin-right: 0;
+    margin-left: 0;
+    height: 26px;
+    line-height: 26px;
+  }
+}

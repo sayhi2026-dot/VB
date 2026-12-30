@@ -220,6 +220,9 @@
             <el-radio-button label="SOCKS5" />
           </el-radio-group>
         </el-form-item>
+        <el-form-item label="提取后">
+          <el-checkbox v-model="resourceForm.autoCheck">自动检测新增代理的可用性</el-checkbox>
+        </el-form-item>
         <div class="sync-tip">提取到的代理会加入代理池，来源标记为该资源名称；单次最多解析 500 条。</div>
       </el-form>
       <span slot="footer" class="dialog-footer">
@@ -321,7 +324,7 @@ export default {
       dialogVisible: false,
       resourceDialogVisible: false,
       editingResourceId: null,
-      resourceForm: { name: '', url: '', protocol: 'HTTP' },
+      resourceForm: { name: '', url: '', protocol: 'HTTP', autoCheck: false },
       resources: [],
       extractingId: '',
       importVisible: false,
@@ -675,18 +678,19 @@ export default {
         name: r.name || '',
         url: r.url || '',
         protocol: String(r.protocol || 'HTTP').toUpperCase(),
+        autoCheck: !!r.autoCheck,
         lastExtract: r.lastExtract || 0
       }))
       await setGlobalData('proxyResources', clean)
     },
     openResourceDialog() {
       this.editingResourceId = null
-      this.resourceForm = { name: '', url: '', protocol: 'HTTP' }
+      this.resourceForm = { name: '', url: '', protocol: 'HTTP', autoCheck: false }
       this.resourceDialogVisible = true
     },
     openEditResource(r) {
       this.editingResourceId = r.id
-      this.resourceForm = { name: r.name || '', url: r.url || '', protocol: r.protocol || 'HTTP' }
+      this.resourceForm = { name: r.name || '', url: r.url || '', protocol: r.protocol || 'HTTP', autoCheck: !!r.autoCheck }
       this.resourceDialogVisible = true
     },
     async saveResource() {
@@ -700,7 +704,7 @@ export default {
         this.$message.warning('提取链接必须以 http:// 或 https:// 开头')
         return
       }
-      const item = { name, url, protocol: (this.resourceForm.protocol || 'HTTP').toUpperCase() }
+      const item = { name, url, protocol: (this.resourceForm.protocol || 'HTTP').toUpperCase(), autoCheck: !!this.resourceForm.autoCheck }
       if (this.editingResourceId) {
         const idx = this.resources.findIndex(r => r.id === this.editingResourceId)
         if (idx >= 0) this.resources.splice(idx, 1, { ...this.resources[idx], ...item })
@@ -725,29 +729,129 @@ export default {
       this.extractingId = r.id
       try {
         const ret = await chromeSendTimeout('fetchProxyApi', 15000, r.url)
-        const text = ret && ret.data !== undefined ? ret.data : ret
-        const rawLines = String(text || '')
-          .split(/[\r\n;]+/)
-          .map(s => s.trim())
-          .filter(Boolean)
-        if (rawLines.length > 500) rawLines.length = 500
-        const added = []
-        for (const line of rawLines) {
-          const p = this.parseLine(line, added.length)
-          if (p) {
-            p.source = r.name || 'API 提取'
-            if (r.protocol) p.protocol = String(r.protocol).toUpperCase()
-            added.push(p)
+        const text = String((ret && ret.data !== undefined ? ret.data : ret) || '')
+        const trimmed = text.trim()
+        const baseIndex = this.list.length
+        const candidates = []
+        const pushLine = (line, idx) => {
+          const p = this.parseLine(line, baseIndex + candidates.length + idx)
+          if (!p) return null
+          p.source = r.name || 'API 提取'
+          if (r.protocol) p.protocol = String(r.protocol).toUpperCase()
+          return p
+        }
+        // JSON responses: arrays of strings or objects (ip/host, port, protocol/type, user/pass, expire)
+        if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+          try {
+            const obj = JSON.parse(trimmed)
+            const pickArr = o => {
+              if (Array.isArray(o)) return o
+              if (!o || typeof o !== 'object') return null
+              for (const k of ['data', 'list', 'proxies', 'result', 'items', 'proxy_list']) {
+                if (Array.isArray(o[k])) return o[k]
+                if (o[k] && typeof o[k] === 'object') {
+                  const inner = pickArr(o[k])
+                  if (inner) return inner
+                }
+              }
+              return null
+            }
+            const arr = pickArr(obj)
+            if (arr) {
+              arr.slice(0, 2000).forEach((it, i) => {
+                if (typeof it === 'string') {
+                  const p = pushLine(it, i)
+                  if (p) candidates.push(p)
+                  return
+                }
+                if (!it || typeof it !== 'object') return
+                let host = it.ip || it.host || it.address || it.server || it.hostname || ''
+                let port = it.port || it.port_number || ''
+                if (typeof host === 'string' && host.includes(':') && !port) {
+                  const sp = host.split(':')
+                  host = sp[0]
+                  port = sp[1]
+                }
+                if (!host || !port) return
+                const protoRaw = String(it.protocol || it.type || it.scheme || r.protocol || 'HTTP').toUpperCase()
+                const proto = protoRaw.startsWith('SOCKS') ? 'SOCKS5' : protoRaw === 'HTTPS' ? 'HTTPS' : 'HTTP'
+                const user = it.username || it.user || it.account || it.auth_user || ''
+                const pass = it.password || it.pass || it.pwd || ''
+                const auth = user ? encodeURIComponent(user) + (pass ? ':' + encodeURIComponent(pass) : '') + '@' : ''
+                const p = pushLine(`${proto.toLowerCase()}://${auth}${host}:${port}`, i)
+                if (!p) return
+                p.protocol = proto
+                const expRaw = it.expire_time || it.expires_at || it.expire_at || it.expired_at || it.expire || null
+                if (expRaw) {
+                  let ts = Number(expRaw)
+                  if (!isNaN(ts)) {
+                    if (ts < 1e12) ts *= 1000
+                  } else {
+                    const d = Date.parse(String(expRaw))
+                    ts = isNaN(d) ? 0 : d
+                  }
+                  if (ts > 0) p.expiresAt = ts
+                }
+                candidates.push(p)
+              })
+            }
+          } catch (e) {
+            // fall through to line parsing
           }
         }
-        if (!added.length) {
+        if (!candidates.length) {
+          const rawLines = trimmed.split(/[\r\n;]+/).map(s => s.trim()).filter(Boolean)
+          if (rawLines.length > 1000) rawLines.length = 1000
+          rawLines.forEach((line, i) => {
+            const p = pushLine(line, i)
+            if (p) candidates.push(p)
+          })
+        }
+        if (!candidates.length) {
           this.$notify({ title: '提取结果为空', message: '接口返回内容中没有可解析的代理，请检查返回格式', type: 'warning', duration: 3000 })
         } else {
-          this.list = added.concat(this.list)
-          await this.persist()
-          this.$set(r, 'lastExtract', Date.now())
-          await this.persistResources()
-          this.$notify({ title: '提取成功', message: `已从「${r.name}」导入 ${added.length} 个代理`, type: 'success', duration: 2500 })
+          const existingKeys = new Set(
+            this.list.map(p => `${String(p.protocol || 'HTTP').toUpperCase()}|${String(p.host || '').toLowerCase()}|${p.port}|${p.user || ''}`)
+          )
+          const added = []
+          let skipped = 0
+          for (const p of candidates) {
+            const key = `${String(p.protocol || 'HTTP').toUpperCase()}|${String(p.host || '').toLowerCase()}|${p.port}|${p.user || ''}`
+            if (existingKeys.has(key) || added.length >= 500) {
+              skipped++
+              continue
+            }
+            existingKeys.add(key)
+            added.push(p)
+          }
+          if (!added.length) {
+            this.$notify({ title: '没有新增代理', message: `解析到 ${candidates.length} 条，已全部在代理池中`, type: 'info', duration: 2500 })
+          } else {
+            this.list = added.concat(this.list)
+            await this.persist()
+            let okCount = -1
+            if (r.autoCheck) {
+              this.batchTesting = true
+              okCount = 0
+              for (const row of added) {
+                const ok = await this.check(row, true)
+                if (ok) okCount++
+              }
+              await this.persist()
+              this.batchTesting = false
+            }
+            this.$set(r, 'lastExtract', Date.now())
+            await this.persistResources()
+            const extra = []
+            if (skipped) extra.push(`去重跳过 ${skipped}`)
+            if (okCount >= 0) extra.push(`可用 ${okCount}/${added.length}`)
+            this.$notify({
+              title: '提取成功',
+              message: `已从「${r.name}」导入 ${added.length} 个代理${extra.length ? '（' + extra.join('，') + '）' : ''}`,
+              type: 'success',
+              duration: 2800
+            })
+          }
         }
       } catch (e) {
         this.$notify.error({ title: '提取失败', message: String((e && e.message) || e), duration: 4000 })

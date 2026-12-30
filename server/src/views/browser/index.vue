@@ -188,6 +188,19 @@
             @click="viewMode = 'grid'"
           />
         </el-button-group>
+
+        <el-popover placement="bottom-end" width="196" trigger="click">
+          <div class="col-setting-title">显示列</div>
+          <div class="col-setting-list">
+            <el-checkbox v-model="envCols.id" @change="saveEnvCols">序号</el-checkbox>
+            <el-checkbox v-model="envCols.group" @change="saveEnvCols">分组</el-checkbox>
+            <el-checkbox v-model="envCols.proxy" @change="saveEnvCols">代理</el-checkbox>
+            <el-checkbox v-model="envCols.os" @change="saveEnvCols">操作系统</el-checkbox>
+            <el-checkbox v-model="envCols.note" @change="saveEnvCols" :disabled="compact">备注</el-checkbox>
+            <el-checkbox v-model="envCols.created" @change="saveEnvCols" :disabled="compact">创建时间</el-checkbox>
+          </div>
+          <el-button slot="reference" size="mini" icon="el-icon-setting" title="列表列设置" />
+        </el-popover>
       </div>
     </div>
 
@@ -235,10 +248,12 @@
       fit
       highlight-current-row
       style="width: 100%"
+      :default-sort="envSort"
+      @sort-change="onEnvSortChange"
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="60" align="center" />
-      <el-table-column :label="'序号'" prop="id" sortable align="center" width="80">
+      <el-table-column v-if="envCols.id" :label="'序号'" prop="id" sortable align="center" width="80">
         <template slot-scope="{ row }">
           <span>{{ row.id }}</span>
         </template>
@@ -248,7 +263,7 @@
           <span>{{ row.name }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="$t('group.group')" min-width="110px">
+      <el-table-column v-if="envCols.group" :label="$t('group.group')" min-width="110px">
         <template slot-scope="{ row }">
           <el-tooltip class="item" effect="dark" content="点击编辑分组" placement="top">
             <span class="vb-group-tag" @click="handleEditGroup(row)">
@@ -257,7 +272,7 @@
           </el-tooltip>
         </template>
       </el-table-column>
-      <el-table-column label="代理" width="240px" show-overflow-tooltip>
+      <el-table-column v-if="envCols.proxy" label="代理" width="240px" show-overflow-tooltip>
         <template slot-scope="{ row }">
           <span>
             <template v-if="row.proxy.mode === 0">默认</template>
@@ -271,13 +286,18 @@
           </span>
         </template>
       </el-table-column>
-      <el-table-column v-if="!compact" label="备注" min-width="110px" show-overflow-tooltip>
+      <el-table-column v-if="envCols.os" label="操作系统" width="96" align="center">
+        <template slot-scope="{ row }">
+          <span class="vb-os-tag">{{ row.os || 'Win 11' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="envCols.note && !compact" label="备注" min-width="110px" show-overflow-tooltip>
         <template slot-scope="{ row }">
           <span class="vb-note">{{ row.note || row.remark || '' }}</span>
         </template>
       </el-table-column>
       <el-table-column
-        v-if="!compact"
+        v-if="envCols.created && !compact"
         :label="'创建时间'"
         sortable
         prop="timestamp"
@@ -1187,6 +1207,8 @@ export default {
       exportVisible: false,
       exportScope: 'filtered',
       exportFormat: 'json',
+      envCols: { id: true, group: true, proxy: true, os: false, note: true, created: true },
+      envSort: { prop: null, order: null },
       moduleOptions: [
         { key: 'sync', label: '同步器 · 宫格排列窗口' },
         { key: 'speed', label: '代理全测速' },
@@ -1482,6 +1504,20 @@ export default {
       // ignore
     }
     this.checkApiLinkSet()
+    try {
+      const savedCols = JSON.parse(localStorage.getItem('vb_env_cols') || 'null')
+      if (savedCols && typeof savedCols === 'object') {
+        this.envCols = { ...this.envCols, ...savedCols }
+      }
+    } catch (e) {
+      // ignore
+    }
+    try {
+      const savedSort = JSON.parse(localStorage.getItem('vb_env_sort') || 'null')
+      if (savedSort && savedSort.prop) this.envSort = savedSort
+    } catch (e) {
+      // ignore
+    }
     try {
       const mods = JSON.parse(localStorage.getItem('vb_sidebar_modules') || 'null')
       if (Array.isArray(mods)) {
@@ -2216,6 +2252,21 @@ export default {
     },
     onExport() {
       this.openExportDialog()
+    },
+    saveEnvCols() {
+      try {
+        localStorage.setItem('vb_env_cols', JSON.stringify(this.envCols))
+      } catch (e) {
+        // ignore
+      }
+    },
+    onEnvSortChange({ prop, order }) {
+      this.envSort = { prop: prop || null, order: order || null }
+      try {
+        localStorage.setItem('vb_env_sort', JSON.stringify(this.envSort))
+      } catch (e) {
+        // ignore
+      }
     },
     openExportDialog() {
       if (this.selectedRows.length > 0) this.exportScope = 'selected'
