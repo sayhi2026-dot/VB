@@ -476,12 +476,22 @@ class Launcher extends EventEmitter {
     prepareProfile(profileDir)
 
     const cfg = buildConfig(env, geo)
+    let gd = {}
     try {
-      const gd = this.store.globalData || {}
+      gd = this.store.globalData || {}
       if (gd.useSystemProxy === false && Number((env.proxy && env.proxy.mode) || 0) === 0) {
         cfg.proxyArgs = ['--no-proxy-server']
         cfg.proxyServer = ''
         cfg.proxyAuth = null
+      }
+      if (gd.clearCacheOnLaunch === true) {
+        for (const rel of ['Cache', 'Code Cache', 'GPUCache', 'GrShaderCache']) {
+          try {
+            fs.rmSync(path.join(profileDir, 'Default', rel), { recursive: true, force: true })
+          } catch (e) {
+            // ignore
+          }
+        }
       }
     } catch (e) {
       // ignore
@@ -497,6 +507,21 @@ class Launcher extends EventEmitter {
       'about:blank'
     ]
     if (cfg.userAgent) args.push(`--user-agent=${cfg.userAgent}`)
+    try {
+      if (gd && gd.dnsMode && gd.dnsMode !== 'system') {
+        const tpl =
+          gd.dnsMode === 'cloudflare'
+            ? 'https://cloudflare-dns.com/dns-query'
+            : gd.dnsMode === 'google'
+              ? 'https://dns.google/dns-query'
+              : String(gd.dnsTemplate || '').trim()
+        if (/^https:\/\//i.test(tpl)) {
+          args.push('--dns-over-https-mode=secure', `--dns-over-https-templates=${tpl}`)
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
     try {
       const extPaths = extensionPathsForEnv(this.dataDir, id)
       if (extPaths.length) {

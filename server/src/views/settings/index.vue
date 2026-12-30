@@ -107,6 +107,29 @@
             <el-switch v-model="useSystemProxy" @change="saveSystemProxy" />
             <span class="inline-tip">开启：默认环境继承系统代理；关闭：默认环境直连（自定义代理仍生效）</span>
           </el-form-item>
+          <el-form-item label="启动清理缓存">
+            <el-switch v-model="clearCacheOnLaunch" @change="saveClearCache" />
+            <span class="inline-tip">启动环境前清理该环境 HTTP 缓存、代码缓存与 GPUCache（保留 Cookie 和登录态）</span>
+          </el-form-item>
+          <el-form-item label="DNS 解析">
+            <el-select v-model="dnsMode" size="small" style="width: 180px" @change="saveDns">
+              <el-option label="跟随系统" value="system" />
+              <el-option label="Cloudflare DoH" value="cloudflare" />
+              <el-option label="Google DoH" value="google" />
+              <el-option label="自定义 DoH 模板" value="custom" />
+            </el-select>
+            <el-input
+              v-if="dnsMode === 'custom'"
+              v-model="dnsTemplate"
+              size="small"
+              placeholder="https://dns.example.com/dns-query"
+              style="width: 240px; margin-left: 8px"
+              @change="saveDns"
+            />
+            <div v-if="dnsMode !== 'system'" class="inline-tip" style="margin-top: 4px">
+              启动环境时传入 Chromium 安全 DNS（DoH）参数，仅作用于新建环境启动；自定义模板必须为 https 链接
+            </div>
+          </el-form-item>
           <el-form-item label="更新通道">
             <el-select v-model="updateChannel" size="small" style="width: 180px" @change="saveChannel">
               <el-option label="稳定版（推荐）" value="stable" />
@@ -214,6 +237,9 @@ export default {
       windowMaterial: 'none',
       startupPage: 'worker',
       useSystemProxy: true,
+      clearCacheOnLaunch: false,
+      dnsMode: 'system',
+      dnsTemplate: '',
       closeAction: 'ask',
       autoStart: false,
       savingAutoStart: false,
@@ -263,6 +289,9 @@ export default {
       this.apiLink = gd.apiLink || ''
       if (gd.startupPage === 'blank') this.startupPage = 'blank'
       this.useSystemProxy = gd.useSystemProxy !== false
+      this.clearCacheOnLaunch = gd.clearCacheOnLaunch === true
+      this.dnsMode = ['system', 'cloudflare', 'google', 'custom'].includes(gd.dnsMode) ? gd.dnsMode : 'system'
+      this.dnsTemplate = gd.dnsTemplate || ''
     } catch (e) {
       // ignore
     }
@@ -364,6 +393,28 @@ export default {
       try {
         await chromeSend('setWindowMaterial', v)
         this.$notify({ title: '已保存', message: '窗口材质将在下次启动控制台时生效', type: 'success', duration: 2200 })
+      } catch (e) {
+        this.$notify.error({ title: '保存失败', message: String((e && e.message) || e) })
+      }
+    },
+    async saveClearCache(v) {
+      this.clearCacheOnLaunch = !!v
+      try {
+        await setGlobalData('clearCacheOnLaunch', this.clearCacheOnLaunch)
+        this.$notify({ title: '已保存', message: v ? '启动环境前将清理缓存（保留 Cookie）' : '启动环境前不再清理缓存', type: 'success', duration: 2000 })
+      } catch (e) {
+        this.$notify.error({ title: '保存失败', message: String((e && e.message) || e) })
+      }
+    },
+    async saveDns(v) {
+      if (v === 'custom' && this.dnsTemplate && !/^https:\/\//i.test(String(this.dnsTemplate).trim())) {
+        this.$message.warning('自定义 DoH 模板必须为 https:// 链接')
+        return
+      }
+      try {
+        await setGlobalData('dnsMode', this.dnsMode)
+        await setGlobalData('dnsTemplate', String(this.dnsTemplate || '').trim())
+        this.$notify({ title: '已保存', message: this.dnsMode === 'system' ? 'DNS 解析跟随系统' : 'DNS 解析设置已保存，新启动的环境将生效', type: 'success', duration: 2200 })
       } catch (e) {
         this.$notify.error({ title: '保存失败', message: String((e && e.message) || e) })
       }

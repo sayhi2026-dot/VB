@@ -1505,6 +1505,15 @@ export default {
     }
     this.checkApiLinkSet()
     try {
+      const savedFilters = JSON.parse(localStorage.getItem('vb_env_filters') || 'null')
+      if (savedFilters && typeof savedFilters === 'object') {
+        if (typeof savedFilters.title === 'string') this.listQuery.title = savedFilters.title
+        if (typeof savedFilters.group === 'string') this.listQuery.group = savedFilters.group
+      }
+    } catch (e) {
+      // ignore
+    }
+    try {
       const savedCols = JSON.parse(localStorage.getItem('vb_env_cols') || 'null')
       if (savedCols && typeof savedCols === 'object') {
         this.envCols = { ...this.envCols, ...savedCols }
@@ -1539,6 +1548,7 @@ export default {
       name: this.$t('group.default')
     })
     this.$watch('$route.query', () => this.applyRouteQuery(), { immediate: true })
+    if (this.listQuery.title || this.listQuery.group) this.handleFilter()
   },
   computed: {
     sideGroups() {
@@ -1593,7 +1603,18 @@ export default {
     },
     selectGroup(name) {
       this.listQuery.group = name || ''
+      this.saveEnvFilters()
       this.handleFilter()
+    },
+    saveEnvFilters() {
+      try {
+        localStorage.setItem(
+          'vb_env_filters',
+          JSON.stringify({ title: this.listQuery.title || '', group: this.listQuery.group || '' })
+        )
+      } catch (e) {
+        // ignore
+      }
     },
     applyRouteQuery() {
       const q = (this.$route && this.$route.query) || {}
@@ -1669,6 +1690,7 @@ export default {
     },
     handleFilter() {
       this.listQuery.page = 1
+      this.saveEnvFilters()
       this.searchList()
     },
     handleRefresh() {
