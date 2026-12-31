@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     env:
       npm_config_replace_registry_host: always
-      VB_VERSION: '0.24.0'
+      VB_VERSION: '0.25.0'
     steps:
       - uses: actions/checkout@v4
 
