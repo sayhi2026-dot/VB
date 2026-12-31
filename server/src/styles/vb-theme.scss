@@ -74,7 +74,7 @@ body {
   td.el-table__cell,
   th.el-table__cell {
     border-bottom: 1px solid #e5e7eb;
-    padding: 10px 0;
+    padding: 7px 0;
   }
   .el-table__body tr:hover > td.el-table__cell {
     background: #f7f6ff !important;
@@ -115,13 +115,40 @@ body {
   }
   .vb-op-col {
     display: inline-flex;
-    flex-direction: column;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
     gap: 4px;
+    white-space: nowrap;
     .el-button {
       margin-left: 0 !important;
-      width: 56px;
-      padding: 5px 0;
+      width: auto;
+      min-width: 40px;
+      padding: 4px 8px;
       font-size: 12px;
+      line-height: 1.4;
+    }
+    .el-button--primary.is-plain {
+      background: #f1efff;
+      border-color: #d9d3ff;
+      color: #5b4de0;
+      &:hover,
+      &:focus {
+        background: #6759f7;
+        border-color: #6759f7;
+        color: #fff;
+      }
+    }
+    .el-button--danger.is-plain {
+      background: #fff5f4;
+      border-color: #ffd6d2;
+      color: #e2564a;
+      &:hover,
+      &:focus {
+        background: #f56c6c;
+        border-color: #f56c6c;
+        color: #fff;
+      }
     }
   }
 }

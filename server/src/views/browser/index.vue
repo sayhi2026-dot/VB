@@ -342,13 +342,14 @@
       >
         <template slot-scope="{ row, $index }">
           <div class="vb-op-col">
-            <el-button type="primary" size="mini" @click="handleUpdate(row)">
+            <el-button type="primary" plain size="mini" @click="handleUpdate(row)">
               {{ $t('browser.edit') }}
             </el-button>
             <el-button size="mini" @click="openEnvLog(row)">日志</el-button>
             <el-button
               v-if="row.status != 'deleted'"
               type="danger"
+              plain
               size="mini"
               @click="handleDelete(row, $index)"
             >
