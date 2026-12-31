@@ -473,7 +473,15 @@ class Launcher extends EventEmitter {
       '--no-default-browser-check',
       '--disable-background-mode',
       '--disable-session-crashed-bubble',
-      '--disable-features=Translate,MediaRouter,OptimizationHints,TabSearch,TabSearchComboButton,WebRtcHideLocalIpsWithMdns',
+      // Chrome for Testing runs Chromium's fieldtrial_testing_config.json,
+      // which enables OmniboxEverywhere on Windows/macOS. That "search from
+      // desktop" feature adds a magnifying-glass status-tray icon in the
+      // Windows notification area for every running browser instance (the
+      // bottom-right taskbar magnifier users saw). Turn it off explicitly;
+      // other fingerprint browsers (and stable Chrome) don't run this test
+      // config. Also keep mDNS off: its UDP 5353 bind triggers the Windows
+      // Defender Firewall Security Alert (the other magnifier-like icon).
+      '--disable-features=Translate,MediaRouter,OptimizationHints,TabSearch,TabSearchComboButton,OmniboxEverywhere,IPH_OmniboxEverywhereLensPromo,WebRtcHideLocalIpsWithMdns',
       // Chromium's mDNS socket binds UDP 5353 on 0.0.0.0 for WebRTC host
       // candidates. Windows Defender Firewall then pops its Security Alert
       // (whose taskbar button looks like a magnifier) whenever a new browser

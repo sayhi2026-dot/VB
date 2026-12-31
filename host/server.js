@@ -17,7 +17,6 @@ const {
   acknowledgeBootstrap
 } = require('./lib/migration')
 const { Launcher } = require('./lib/launcher')
-const { start: startWinFirewallAlertCleaner } = require('./lib/winFirewallAlert')
 const { parseProxyText } = require('./lib/proxyExtractor')
 const {
   listExtensions,
@@ -27,7 +26,7 @@ const {
 } = require('./lib/extensions')
 
 const APP_ROOT = __dirname
-const HOST_VERSION = '0.25.0'
+const HOST_VERSION = '0.26.0'
 
 async function fetchTextUrl(url, timeoutMs = 12000) {
   const u = String(url || '').trim()
@@ -228,13 +227,6 @@ async function main() {
   }
 
   const launcher = new Launcher({ appRoot: APP_ROOT, dataDir, store })
-  // Close leftover Windows Firewall "Security Alert" dialogs for our browser
-  // executable (their taskbar button looks like a search magnifier).
-  try {
-    startWinFirewallAlertCleaner(process.pid, path.join(APP_ROOT, 'electron', 'icon.ico'))
-  } catch (e) {
-    // non-fatal
-  }
   const token = process.env.VB_UI_TOKEN || crypto.randomBytes(18).toString('hex')
   const sseClients = new Set()
 
